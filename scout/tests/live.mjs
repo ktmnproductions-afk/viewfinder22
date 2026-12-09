@@ -67,6 +67,8 @@ try {
     await page.click('#findSpots');
     await page.waitForSelector('#vantageList .vantage, #vantageList .error, #vantageList .empty', { timeout: 120000 });
     const n = await page.$$eval('#vantageList .vantage', e => e.length);
+    const vNote = await page.$eval('#vantageList', el => el.querySelector('.error, .empty')?.textContent || '');
+    if (vNote) console.log(`Camera positions message shown to the user: ${vNote}`);
     log(n > 0, `${n} camera positions for ${subjects[0]}`);
     await page.screenshot({ path: `${shots}/live-2-vantages.png` });
   }
