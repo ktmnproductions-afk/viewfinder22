@@ -1,0 +1,53 @@
+# Photo Scout v2
+
+A browser app for planning photographs anywhere in the world. Drop a pin, and it finds:
+
+- **Parking:** the nearest free car parks first, then ones whose fee isn't mapped ("check on site"), then paid ones.
+- **Things worth shooting:** castles, churches, statues, hills, viewpoints and more, ranked by a photo score.
+- **Where to stand:** for any subject, camera positions you can reach (paths, squares, piers, viewpoints) at the distance where it fills the frame on a Canon R50 with the RF-S 18–150 mm lens. Each one has a focal length, a terrain sightline check, its height relative to the subject and the best golden-hour light.
+- **Views of here:** spots with a view back onto the place you pinned.
+- **Photo layers**, each with its own icon: long exposure, reflections, leading lines, rooftops and towers to climb, and hidden gems (photogenic places with almost no photos on Wikimedia Commons).
+- **Light:** golden and blue hour for any date, sunrise and sunset directions on the map, cloud and wind forecast, tripod advice.
+- **Photo ideas** with composition and R50 settings, plus an ND filter exposure calculator.
+- **Saved spots** on the device, GPX export and shareable links.
+
+Open it at `/scout/` on the GitHub Pages site, or run it locally:
+
+```bash
+python3 -m http.server 8000   # from the repository root
+# then open http://localhost:8000/scout/
+```
+
+## How it works
+
+There is no build step. The app is plain ES modules in `js/`, with MapLibre GL JS 5 in `vendor/` so the map doesn't depend on a CDN.
+
+| File | What it does |
+|---|---|
+| `js/api.js` | Calls to Overpass (3 mirrors), Photon, Open-Meteo, Wikipedia/Wikidata and Commons, each with a deadline |
+| `js/places.js` | Subject and parking queries, classification, photo score, free/paid/check-on-site |
+| `js/layers.js` | Reflections, leading lines (straightness ≥ 0.88), rooftops, hidden gems |
+| `js/vantage.js` | Camera positions: distance band from the zoom range, ring sampling, snapping to walkable ways, terrain sightline |
+| `js/optics.js` | R50 sensor maths: focal length for a subject size and distance, field of view |
+| `js/sun.js` | Sun position and golden/blue hour (SunCalc algorithm) |
+| `js/longexposure.js` | ND exposure maths, long-exposure scenes, wind advice |
+| `js/ideas.js` | Photo ideas per subject type, lens and light |
+| `js/store.js` | Saved spots, GPX, URL hash |
+| `js/main.js` | Map and interface |
+
+## Limits to know
+
+- Sightlines use a 90 m terrain model: hills block views, buildings and trees don't. Check the spot on the satellite map.
+- Parking comes from OpenStreetMap. A mapped car park doesn't guarantee space, legal access or the current price.
+- Subject sizes are typical values unless OpenStreetMap has a mapped height.
+
+## Tests
+
+```bash
+npm install --no-save playwright-core@1
+node --test scout/tests/unit.test.mjs
+CHROME_PATH=/path/to/chrome node scout/tests/e2e.mjs   # all services replaced by fixtures
+CHROME_PATH=/path/to/chrome node scout/tests/live.mjs 45.3271 14.4422   # real services
+```
+
+CI runs all three on every pull request (`.github/workflows/scout-check.yml`). The live check doesn't block a merge, because free public services can be slow.

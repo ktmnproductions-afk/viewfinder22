@@ -1,0 +1,68 @@
+name: Photo Scout v2 checks
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["scout/**", ".github/workflows/scout-check.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["scout/**", ".github/workflows/scout-check.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    name: Unit and browser tests (fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright core
+        run: npm install --no-save playwright-core@1
+      - name: Unit tests
+        run: node --test scout/tests/unit.test.mjs
+      - name: Browser test with fixtures
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          SHOTS: ${{ runner.temp }}/shots
+        run: node scout/tests/e2e.mjs
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scout-screenshots
+          path: ${{ runner.temp }}/shots
+
+  live:
+    name: Live data smoke test (Rijeka and Aquileia)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-save playwright-core@1
+      - name: Rijeka
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          SHOTS: ${{ runner.temp }}/live-rijeka
+        run: node scout/tests/live.mjs 45.3271 14.4422
+      - name: Aquileia
+        if: always()
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          SHOTS: ${{ runner.temp }}/live-aquileia
+        run: node scout/tests/live.mjs 45.7686 13.3689
+      - name: Upload live screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scout-live-screenshots
+          path: ${{ runner.temp }}/live-*

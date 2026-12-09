@@ -1,0 +1,220 @@
+// Browser test with every external service replaced by fixtures, so it runs
+// offline and gives the same result every time.
+//   node scout/tests/e2e.mjs            (serves the repo on port 8765)
+// Env: CHROME_PATH (browser binary), SHOTS (folder for screenshots), BASE_URL.
+import { chromium } from 'playwright-core';
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const shots = process.env.SHOTS || '/tmp/scout-shots';
+mkdirSync(shots, { recursive: true });
+
+const PORT = 8765;
+let server = null;
+const BASE = process.env.BASE_URL || `http://127.0.0.1:${PORT}`;
+if (!process.env.BASE_URL) {
+  server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
+  await new Promise(r => setTimeout(r, 800));
+}
+
+const PIN = { lat: 45.3271, lng: 14.4422 };
+const off = (dLat, dLng) => ({ lat: PIN.lat + dLat, lon: PIN.lng + dLng });
+
+const SUBJECTS = [
+  { type: 'way', id: 101, center: off(0.0050, 0.0080), tags: { historic: 'castle', name: 'Trsat Castle', wikidata: 'Q1', tourism: 'attraction' } },
+  { type: 'node', id: 102, ...off(0.0005, 0.0002), tags: { amenity: 'place_of_worship', building: 'church', name: 'St Vitus Cathedral', wikipedia: 'en:St. Vitus Cathedral, Rijeka' } },
+  { type: 'node', id: 103, ...off(-0.0010, 0.0010), tags: { tourism: 'artwork', artwork_type: 'statue', name: 'Quiet statue' } },
+  { type: 'node', id: 104, ...off(0.0020, -0.0020), tags: { man_made: 'lighthouse', name: 'Harbour light' } },
+  { type: 'node', id: 105, ...off(0.0001, 0.0001), tags: { historic: 'memorial', memorial: 'plaque', name: 'Plaque' } },
+];
+const LAYERS = [
+  { type: 'way', id: 201, tags: { natural: 'water', water: 'pond', name: 'Mill pond' }, geometry: [off(-0.002, 0), off(-0.002, 0.001), off(-0.0025, 0.001), off(-0.002, 0)] },
+  { type: 'way', id: 202, tags: { highway: 'steps', name: 'Trsat stairs' }, geometry: [off(0.001, 0.003), off(0.0025, 0.005)] },
+  { type: 'node', id: 203, ...off(0.0003, -0.0004), tags: { man_made: 'tower', 'tower:type': 'bell_tower', name: 'City bell tower', opening_hours: 'Mo-Sa 10:00-17:00', fee: 'yes' } },
+];
+const PARKING = [
+  { type: 'node', id: 301, ...off(0.0003, 0.0003), tags: { amenity: 'parking', fee: 'yes', name: 'Garage Centre', parking: 'multi-storey' } },
+  { type: 'node', id: 302, ...off(0.0020, 0.0010), tags: { amenity: 'parking', fee: 'no', name: 'Free lot' } },
+  { type: 'node', id: 303, ...off(0.0015, -0.0010), tags: { amenity: 'parking' } },
+  { type: 'node', id: 304, ...off(0.0030, 0.0030), tags: { amenity: 'parking', fee: 'no' } },
+];
+
+function vantageReply(body) {
+  // Put a short footpath through every sample point, and one viewpoint.
+  const els = [];
+  const re = /way\(around:(\d+),(-?[\d.]+),(-?[\d.]+)\)/g;
+  let m, i = 0;
+  while ((m = re.exec(body))) {
+    const lat = +m[2], lng = +m[3];
+    els.push({ type: 'way', id: 900 + i++, tags: { highway: i % 3 ? 'footway' : 'residential', name: i % 4 ? '' : 'Korzo' }, geometry: [{ lat, lon: lng - 0.0002 }, { lat, lon: lng + 0.0002 }] });
+  }
+  const c = body.match(/nwr\(around:(\d+),(-?[\d.]+),(-?[\d.]+)\)\[tourism=viewpoint\]/);
+  if (c) els.push({ type: 'node', id: 999, lat: +c[2] - (+c[1] * 0.5) / 111000, lon: +c[3], tags: { tourism: 'viewpoint', name: 'Belvedere' } });
+  return { elements: els };
+}
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const json = (route, data) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(data) });
+
+const forecastHours = () => {
+  const time = [], cloud = [], rain = [], wind = [];
+  const day = new Date().toISOString().slice(0, 10);
+  for (let h = 0; h < 24; h++) { time.push(`${day}T${String(h).padStart(2, '0')}:00`); cloud.push(30); rain.push(0); wind.push(8); }
+  return { utc_offset_seconds: 3600, timezone: 'Europe/Zagreb', hourly: { time, cloud_cover: cloud, precipitation_probability: rain, wind_speed_10m: wind } };
+};
+
+const stats = { overpass: 0 };
+async function routeAll(context) {
+  await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, async route => {
+    const url = route.request().url();
+    if (url.includes('openfreemap.org/styles')) {
+      return json(route, { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#e9eee6' } }] });
+    }
+    if (/overpass/.test(url)) {
+      stats.overpass++;
+      const body = decodeURIComponent((route.request().postData() || '').replace(/^data=/, '').replace(/\+/g, ' '));
+      if (body.includes('amenity=parking')) return json(route, { elements: PARKING });
+      if (body.includes('tower:type')) return json(route, { elements: LAYERS });
+      if (body.includes('out geom')) return json(route, vantageReply(body));
+      return json(route, { elements: SUBJECTS });
+    }
+    if (url.includes('photon.komoot.io/api')) return json(route, { features: [{ geometry: { coordinates: [PIN.lng, PIN.lat] }, properties: { name: 'Rijeka', country: 'Croatia', state: 'Primorje-Gorski Kotar' } }] });
+    if (url.includes('photon.komoot.io/reverse')) return json(route, { features: [{ properties: { city: 'Rijeka', country: 'Croatia' } }] });
+    if (url.includes('open-meteo.com/v1/elevation')) {
+      const n = new URL(url).searchParams.get('latitude').split(',').length;
+      return json(route, { elevation: Array.from({ length: n }, () => 10) });
+    }
+    if (url.includes('open-meteo.com/v1/forecast')) return json(route, forecastHours());
+    if (url.includes('wikidata.org')) return json(route, { entities: { Q1: { sitelinks: { enwiki: { title: 'Trsat Castle' } } } } });
+    if (url.includes('wikipedia.org/api/rest_v1')) return json(route, { title: 'Trsat Castle', extract: 'A 13th-century castle above Rijeka, rebuilt by Laval Nugent in the 19th century.', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Trsat_Castle' } } });
+    if (url.includes('commons.wikimedia.org') && url.includes('list=geosearch')) {
+      // Many photos around the cathedral, none at the statue: the statue is a hidden gem.
+      const g = Array.from({ length: 6 }, () => ({ lat: PIN.lat + 0.0005, lon: PIN.lng + 0.0002 }));
+      return json(route, { query: { geosearch: g } });
+    }
+    if (url.includes('commons.wikimedia.org')) {
+      return json(route, { query: { pages: { 1: { title: 'File:Trsat.jpg', coordinates: [{ lat: 45.33, lon: 14.45 }], imageinfo: [{ thumburl: 'https://upload.wikimedia.org/x.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Trsat.jpg', extmetadata: { Artist: { value: 'Someone' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] } } } });
+    }
+    if (/\.(png|jpe?g|webp)(\?|$)/.test(url) || url.includes('arcgisonline')) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+    return route.fulfill({ status: 404, body: '' });
+  });
+}
+
+const results = [];
+const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`); };
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH || undefined,
+  channel: process.env.CHROME_PATH ? undefined : 'chrome',
+  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'],
+});
+try {
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+  await routeAll(context);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+
+  await page.goto(`${BASE}/scout/#@${PIN.lat},${PIN.lng},15&r=2000`);
+  await page.waitForSelector('#shootList .item', { timeout: 20000 });
+  const names = await page.$$eval('#shootList .item .title', els => els.map(e => e.textContent));
+  check('subjects listed and ranked', names[0] === 'Trsat Castle' && names.includes('Quiet statue'), names.join(', '));
+  check('plaques are skipped', !names.includes('Plaque'));
+  check('layer items merged in', ['Mill pond', 'Trsat stairs (steps)', 'City bell tower'].every(n => names.includes(n)));
+  check('place name from reverse geocoding', (await page.textContent('#placeName')) === 'Rijeka');
+  await page.waitForFunction(() => document.querySelector('#lightStrip')?.textContent.includes('Europe/Zagreb'));
+  check('light times shown in the place time zone', true);
+  await page.waitForSelector('.layer-tag.gem', { timeout: 10000 });
+  const gemNames = await page.$$eval('.item', els => els.filter(e => e.querySelector('.layer-tag.gem')).map(e => e.querySelector('.title').textContent));
+  check('hidden gem found where there are no photos', gemNames.includes('Quiet statue') && !gemNames.includes('St Vitus Cathedral'), gemNames.join(', '));
+  const markerCount = await page.$$eval('.mk', els => els.length);
+  check('map markers drawn', markerCount >= 10, `${markerCount} markers`);
+  await page.screenshot({ path: `${shots}/1-results.png` });
+
+  await page.click('#chips [data-cat=reflection]');
+  const refl = await page.$$eval('#shootList .item .title', els => els.map(e => e.textContent));
+  check('reflections filter', refl.length >= 1 && refl.includes('Mill pond') && !refl.includes('Trsat Castle'), refl.join(', '));
+  await page.click('#chips [data-cat=all]');
+
+  await page.click('#tab-park');
+  const fees = await page.$$eval('#parkList .fee', els => els.map(e => e.textContent));
+  check('parking: free first, check on site, paid last', fees.join(',') === 'Free,Free,Check on site,Paid', fees.join(','));
+  await page.screenshot({ path: `${shots}/2-parking.png` });
+
+  await page.click('#tab-shoot');
+  await page.click('#shootList [data-subject="way/101"]');
+  await page.waitForSelector('#wiki .wiki', { timeout: 10000 });
+  check('history from Wikipedia', (await page.textContent('#wiki')).includes('13th-century'));
+  await page.waitForSelector('#photos img', { timeout: 10000 });
+  check('nearby Commons photos', true);
+  await page.click('#findSpots');
+  await page.waitForSelector('#vantageList .vantage', { timeout: 20000 });
+  const vText = await page.textContent('#vantageList');
+  const nV = await page.$$eval('#vantageList .vantage', els => els.length);
+  check('camera positions found for the castle', nV >= 3 && /\d+ mm/.test(vText) && /full-frame/.test(vText), `${nV} positions`);
+  check('viewpoints rank first', (await page.textContent('#vantageList .vantage .title')).includes('viewpoint'));
+  check('sightline checked', /Clear over the terrain|Terrain may block/.test(vText));
+  await page.click('#vantageList [data-show="0"]');
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${shots}/3-vantages.png` });
+
+  check('long-exposure calculator on the castle', await page.isVisible('#ndCalc'));
+  await page.fill('#ndBase', '1/125');
+  await page.selectOption('#ndStops', '10');
+  check('ND1000 at 1/125 gives 8.2 s', (await page.textContent('#ndResult')).includes('8.2 s'));
+  await page.fill('#ndBase', '1/2');
+  await page.selectOption('#ndStops', '15');
+  check('long ND times suggest Bulb', (await page.textContent('#ndResult')).includes('Bulb'));
+
+  await page.click('#vantageList [data-save-v="0"]');
+  check('saving a camera position', (await page.textContent('#savedCount')) === '1');
+
+  await page.click('#backBtn');
+  await page.click('#shootList [data-subject="way/202"]');
+  await page.click('#findSpots');
+  await page.waitForSelector('#vantageList .vantage');
+  check('leading line: stand at either end', (await page.$$eval('#vantageList .vantage', e => e.length)) === 2 && (await page.textContent('#vantageList')).includes('18–24 mm'));
+  await page.click('#backBtn');
+  await page.click('#shootList [data-subject="node/203"]');
+  check('rooftop shows hours and fee', /Mo-Sa 10:00-17:00.*entry fee/.test(await page.textContent('.layer-notes')));
+  await page.click('#backBtn');
+
+  await page.click('#tab-views');
+  await page.click('#findTownViews');
+  await page.waitForSelector('#townViews .vantage', { timeout: 20000 });
+  check('views of the place', (await page.$$eval('#townViews .vantage', e => e.length)) >= 3);
+
+  await page.click('#savedBtn');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#exportGpx')]);
+  check('GPX export', download.suggestedFilename() === 'photo-scout-spots.gpx');
+  await page.click('#savedBack');
+
+  await page.fill('#search', 'Rijeka');
+  await page.click('#searchForm button[type=submit]');
+  await page.waitForSelector('#searchResults button');
+  await page.click('#searchResults button');
+  await page.waitForSelector('#shootList .item');
+  check('search and pick a place', (await page.textContent('#placeName')) === 'Rijeka');
+
+  check('no script errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await routeAll(phone);
+  const m = await phone.newPage();
+  await m.goto(`${BASE}/scout/#@${PIN.lat},${PIN.lng},15`);
+  await m.waitForSelector('#shootList .item', { timeout: 20000 });
+  const box = await m.$eval('#panel', el => el.getBoundingClientRect().toJSON());
+  check('phone: panel is a bottom sheet', box.bottom >= 840 && box.top > 300, JSON.stringify(box));
+  await m.screenshot({ path: `${shots}/4-phone.png` });
+} finally {
+  await browser.close();
+  server?.kill();
+}
+
+const failed = results.filter(r => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} checks passed.`);
+process.exit(failed.length ? 1 : 0);
