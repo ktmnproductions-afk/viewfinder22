@@ -36,6 +36,22 @@ export async function fetchJSON(url, { timeout = 15000, init = {}, signal } = {}
 
 const MIRROR_KEY = 'photo-scout-overpass-mirror';
 
+// Session cache: revisiting a place during a session doesn't ask the servers again.
+function sessionKey(query) {
+  let h = 0;
+  for (let i = 0; i < query.length; i++) h = (h * 31 + query.charCodeAt(i)) | 0;
+  return `ps-ov-${h}`;
+}
+function readSession(query) {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(sessionKey(query)) || 'null');
+    return v && v.q === query ? v.d : null;
+  } catch { return null; }
+}
+function writeSession(query, data) {
+  try { sessionStorage.setItem(sessionKey(query), JSON.stringify({ q: query, d: data })); } catch { /* full or blocked */ }
+}
+
 function mirrorOrder() {
   let best = null;
   try { best = localStorage.getItem(MIRROR_KEY); } catch { /* no storage */ }
@@ -63,8 +79,10 @@ async function askMirror(mirror, query, signal, timeout) {
  * answered after a few seconds (or fails) the next one starts too. The first
  * good answer wins and the others are cancelled. Results are cached per query.
  */
-export async function overpass(query, { signal, timeout = 30000, stagger = 5000 } = {}) {
+export async function overpass(query, { signal, timeout = 30000, stagger = 3000 } = {}) {
   if (cache.has(query)) return cache.get(query);
+  const stored = readSession(query);
+  if (stored) { cache.set(query, stored); return stored; }
   const order = mirrorOrder();
   const ctrl = new AbortController();
   const stop = () => ctrl.abort(signal.reason);
@@ -83,6 +101,7 @@ export async function overpass(query, { signal, timeout = 30000, stagger = 5000 
           done = true;
           clearTimeout(timer);
           cache.set(query, data);
+          writeSession(query, data);
           try { localStorage.setItem(MIRROR_KEY, mirror); } catch { /* no storage */ }
           resolve(data);
         }, err => {

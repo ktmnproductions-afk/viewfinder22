@@ -282,33 +282,39 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     renderLight();
   });
 
-  Promise.allSettled([
-    findSubjects(state.pin, radius, { signal }),
-    findLayerItems(state.pin, radius, { signal }),
-  ]).then(([main, extra]) => {
-    if (signal.aborted) return;
-    if (main.status === 'rejected' && extra.status === 'rejected') throw main.reason;
-    const list = [...(main.value || [])];
-    for (const x of extra.value || []) {
+  let mainDone = false, extraItems = null, failures = 0;
+  const mergeExtra = () => {
+    if (!extraItems) return;
+    for (const x of extraItems) {
       // A fountain or tower can come from both queries: keep one, merge its layers.
-      const same = list.find(s => s.id === x.id || (s.tags.name && s.tags.name === x.tags.name && distance(s, x) < 90));
+      const same = state.subjects.find(s => s.id === x.id || (s.tags.name && s.tags.name === x.tags.name && distance(s, x) < 90));
       if (same) same.layers = [...new Set([...(same.layers || []), ...x.layers])];
-      else list.push(x);
+      else state.subjects.push(x);
     }
-    list.sort((p, q) => q.score - p.score);
-    state.subjects = list;
-    state.layersFailed = extra.status === 'rejected';
-    renderSubjects();
-    return photoDensity(state.pin, radius, { signal }).then(photos => {
-      if (signal.aborted) return;
-      if (markHiddenGems(state.subjects, photos)) renderSubjects();
-    }).catch(() => {});
-  }).catch(err => {
-    if (signal.aborted) return;
+    extraItems = null;
+    state.subjects.sort((p, q) => q.score - p.score);
+  };
+  const scanFailed = err => {
+    if (signal.aborted || ++failures < 2) return;
     $('shootCount').textContent = '!';
     $('shootList').innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
     $('shootList').querySelector('[data-retry]').onclick = () => setPin(state.pin, { name, zoom: false });
-  });
+  };
+  findSubjects(state.pin, radius, { signal }).then(list => {
+    if (signal.aborted) return;
+    mainDone = true;
+    state.subjects = list;
+    mergeExtra();
+    renderSubjects();
+    photoDensity(state.pin, radius, { signal }).then(photos => {
+      if (!signal.aborted && markHiddenGems(state.subjects, photos)) renderSubjects();
+    }).catch(() => {});
+  }).catch(err => { mainDone = true; scanFailed(err); if (state.subjects.length) renderSubjects(); });
+  findLayerItems(state.pin, radius, { signal }).then(items => {
+    if (signal.aborted) return;
+    extraItems = items;
+    if (mainDone || !state.subjects.length) { mergeExtra(); renderSubjects(); }
+  }).catch(scanFailed);
 
   findParking(state.pin, { signal }).then(list => {
     if (signal.aborted) return;
@@ -349,12 +355,24 @@ function renderSubjects() {
   $('shootList').querySelectorAll('[data-subject]').forEach(b => b.addEventListener('click', () => openSubject(state.subjects.find(s => s.id === b.dataset.subject))));
 
   clearMarkers('subjects');
+  fitToResults(list);
   for (const s of list.slice(0, 120)) {
     const el = markerButton(s.category, '', `${s.name} (${s.label || KIND_LABEL[s.kind]})`);
     el.innerHTML = icon(s.category, 15) + (hasLayer(s, 'gem') ? `<span class="mk-flag gem">${icon('gem', 10)}</span>` : hasLayer(s, 'long') && s.category !== 'long' ? `<span class="mk-flag long">${icon('long', 10)}</span>` : '');
     el.dataset.id = s.id;
     state.markers.subjects.push(marker(el, s, () => openSubject(s)));
   }
+}
+
+/** Once per pin, zoom out just enough that every pin on the list is on screen. */
+function fitToResults(list) {
+  if (!list.length || state.fittedFor === state.pin) return;
+  state.fittedFor = state.pin;
+  const bounds = new maplibregl.LngLatBounds([state.pin.lng, state.pin.lat], [state.pin.lng, state.pin.lat]);
+  list.slice(0, 60).forEach(s => bounds.extend([s.lng, s.lat]));
+  const view = map.getBounds();
+  if (view.contains(bounds.getNorthEast()) && view.contains(bounds.getSouthWest())) return;
+  map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 16, duration: 700 });
 }
 
 function renderParking() {
