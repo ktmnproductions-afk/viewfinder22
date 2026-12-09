@@ -149,3 +149,29 @@ test('ideas: long exposure idea is always kept', () => {
   assert.ok(ideas.some(i => i.longExposure));
   assert.ok(ideas.length <= 5);
 });
+
+test('overpass: hedges across mirrors and remembers the one that answered', async () => {
+  const { overpass, OVERPASS_MIRRORS } = await import('../js/api.js');
+  const store = {};
+  globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = (url, init) => new Promise((res, rej) => {
+    calls.push(url);
+    const i = OVERPASS_MIRRORS.indexOf(url);
+    init.signal.addEventListener('abort', () => rej(init.signal.reason));
+    if (i === 0) setTimeout(() => res(new Response('<html>banned</html>')), 5); // non-JSON
+    else if (i === 1) { /* never answers */ }
+    else setTimeout(() => res(new Response(JSON.stringify({ elements: [{ id: i }] }))), 10);
+  });
+  try {
+    const d = await overpass('unit-test-query', { stagger: 50, timeout: 1000 });
+    assert.equal(d.elements[0].id, 2);
+    assert.equal(store['photo-scout-overpass-mirror'], OVERPASS_MIRRORS[2]);
+    globalThis.fetch = () => Promise.resolve(new Response('busy', { status: 429 }));
+    await assert.rejects(overpass('unit-test-query-2', { stagger: 20 }), /429/);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.localStorage;
+  }
+});

@@ -43,6 +43,12 @@ try {
   await page.goto(`http://127.0.0.1:${PORT}/scout/#@${lat},${lng},15&r=2000`);
   await page.waitForFunction(() => window.photoScout?.map?.isStyleLoaded(), null, { timeout: 30000 }).then(() => log(true, 'vector map loaded'), () => log(false, 'vector map did not load'));
   await page.waitForSelector('#shootList .item, #shootList .error, #shootList .empty', { timeout: 90000 });
+  if (await page.$('#shootList [data-retry]')) {
+    console.log('First scan failed; pressing Try again once, as a user would.');
+    await page.waitForTimeout(15000);
+    await page.click('#shootList [data-retry]');
+    await page.waitForSelector('#shootList .item, #shootList .error, #shootList .empty', { timeout: 90000 });
+  }
   const subjects = await page.$$eval('#shootList .item .title', els => els.map(e => e.textContent));
   const shootError = await page.$eval('#shootList', el => el.querySelector('.error')?.textContent || '');
   if (shootError) console.log(`Subjects error shown to the user: ${shootError}`);

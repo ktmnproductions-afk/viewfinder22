@@ -34,32 +34,73 @@ export async function fetchJSON(url, { timeout = 15000, init = {}, signal } = {}
   }
 }
 
-/** Run an Overpass QL query, trying each mirror in turn. Results are cached per query. */
-export async function overpass(query, { signal, timeout = 30000 } = {}) {
+const MIRROR_KEY = 'photo-scout-overpass-mirror';
+
+function mirrorOrder() {
+  let best = null;
+  try { best = localStorage.getItem(MIRROR_KEY); } catch { /* no storage */ }
+  return best && OVERPASS_MIRRORS.includes(best) ? [best, ...OVERPASS_MIRRORS.filter(m => m !== best)] : OVERPASS_MIRRORS.slice();
+}
+
+async function askMirror(mirror, query, signal, timeout) {
+  const data = await fetchJSON(mirror, {
+    timeout,
+    signal,
+    init: {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: 'data=' + encodeURIComponent(query),
+    },
+  });
+  if (!data || !Array.isArray(data.elements)) throw new Error(`${new URL(mirror).host}: ${data?.error || 'unexpected reply'}`);
+  if (data.remark && /runtime error|timed out/i.test(data.remark) && !data.elements.length) throw new Error(`${new URL(mirror).host}: ${data.remark}`);
+  return data;
+}
+
+/**
+ * Run an Overpass QL query. Public mirrors come and go, so the request is
+ * "hedged": the mirror that answered last time goes first, and if it hasn't
+ * answered after a few seconds (or fails) the next one starts too. The first
+ * good answer wins and the others are cancelled. Results are cached per query.
+ */
+export async function overpass(query, { signal, timeout = 30000, stagger = 5000 } = {}) {
   if (cache.has(query)) return cache.get(query);
+  const order = mirrorOrder();
+  const ctrl = new AbortController();
+  const stop = () => ctrl.abort(signal.reason);
+  signal?.addEventListener('abort', stop, { once: true });
   const errors = [];
-  for (const mirror of OVERPASS_MIRRORS) {
-    if (signal?.aborted) throw signal.reason || new Error('aborted');
-    try {
-      const data = await fetchJSON(mirror, {
-        timeout,
-        signal,
-        init: {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-          body: 'data=' + encodeURIComponent(query),
-        },
-      });
-      if (!data || !Array.isArray(data.elements)) throw new Error('Unexpected Overpass reply');
-      if (data.remark && /runtime error|timed out/i.test(data.remark) && !data.elements.length) throw new Error(data.remark);
-      cache.set(query, data);
-      return data;
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      errors.push(String(err?.message || err));
-    }
+  try {
+    return await new Promise((resolve, reject) => {
+      let next = 0, running = 0, done = false, timer = null;
+      const launch = () => {
+        clearTimeout(timer);
+        if (done || next >= order.length) return;
+        const mirror = order[next++];
+        running++;
+        askMirror(mirror, query, ctrl.signal, timeout).then(data => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          cache.set(query, data);
+          try { localStorage.setItem(MIRROR_KEY, mirror); } catch { /* no storage */ }
+          resolve(data);
+        }, err => {
+          running--;
+          if (done) return;
+          if (signal?.aborted) { done = true; reject(err); return; }
+          errors.push(String(err?.message || err));
+          if (next < order.length) launch();
+          else if (!running) { done = true; reject(new Error(errors.join(' | '))); }
+        });
+        if (next < order.length) timer = setTimeout(launch, stagger);
+      };
+      launch();
+    });
+  } finally {
+    ctrl.abort(new Error('done'));
+    signal?.removeEventListener('abort', stop);
   }
-  throw new Error(errors.join(' | ') || 'Overpass unavailable');
 }
 
 /** Place search (Photon, a free OSM geocoder that allows browser use). */
