@@ -50,10 +50,13 @@ try {
   await page.click('#tab-park');
   await page.waitForSelector('#parkList .item, #parkList .error, #parkList .empty', { timeout: 90000 });
   const fees = await page.$$eval('#parkList .fee', els => els.map(e => e.textContent));
+  const parkNote = await page.$eval('#parkList', el => el.querySelector('.error, .empty')?.textContent || '');
+  if (parkNote) console.log(`Parking message shown to the user: ${parkNote}`);
   log(fees.length > 0, `${fees.length} car parks, ${fees.filter(f => f === 'Free').length} free`);
   log(/\d\d:\d\d/.test(await page.textContent('#lightStrip')), 'light times shown');
   await page.screenshot({ path: `${shots}/live-1-results.png` });
   if (subjects.length) {
+    await page.click('#tab-shoot');
     await page.click('#shootList .item');
     await page.click('#findSpots');
     await page.waitForSelector('#vantageList .vantage, #vantageList .error, #vantageList .empty', { timeout: 120000 });
