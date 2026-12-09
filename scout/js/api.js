@@ -20,7 +20,12 @@ export async function fetchJSON(url, { timeout = 15000, init = {}, signal } = {}
   try {
     const res = await fetch(url, { ...init, signal: ctrl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
-    return await res.json();
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`${new URL(url).host} sent a non-JSON reply: ${text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)}`);
+    }
   } finally {
     clearTimeout(timer);
     if (signal) signal.removeEventListener('abort', onAbort);
@@ -30,7 +35,7 @@ export async function fetchJSON(url, { timeout = 15000, init = {}, signal } = {}
 /** Run an Overpass QL query, trying each mirror in turn. Results are cached per query. */
 export async function overpass(query, { signal, timeout = 30000 } = {}) {
   if (cache.has(query)) return cache.get(query);
-  let lastError;
+  const errors = [];
   for (const mirror of OVERPASS_MIRRORS) {
     if (signal?.aborted) throw signal.reason || new Error('aborted');
     try {
@@ -49,10 +54,10 @@ export async function overpass(query, { signal, timeout = 30000 } = {}) {
       return data;
     } catch (err) {
       if (signal?.aborted) throw err;
-      lastError = err;
+      errors.push(String(err?.message || err));
     }
   }
-  throw lastError || new Error('Overpass unavailable');
+  throw new Error(errors.join(' | ') || 'Overpass unavailable');
 }
 
 /** Place search (Photon, a free OSM geocoder that allows browser use). */
