@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Photo Scout: find what to shoot, where to stand and where to park</title>
+  <meta name="description" content="Pin any place in the world. Photo Scout finds free parking, things worth photographing, and the spots to shoot them from with your Canon R50 and 18–150 mm lens.">
+  <meta name="theme-color" content="#17211c">
+  <link rel="icon" href="../app-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="map" aria-label="Map. Click or tap anywhere to drop a pin."></div>
+
+  <div class="map-tools">
+    <label class="visually-hidden" for="mapStyle">Map style</label>
+    <select id="mapStyle">
+      <option value="positron">Light</option>
+      <option value="liberty">Detailed</option>
+      <option value="dark">Dark</option>
+      <option value="satellite">Satellite</option>
+    </select>
+  </div>
+
+  <aside class="panel" id="panel" aria-label="Photo Scout">
+    <button class="sheet-handle" id="sheetHandle" type="button" aria-label="Expand or collapse the panel"></button>
+    <header class="brand">
+      <div class="brand-line">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/></svg>
+        <div>
+          <h1>Photo Scout</h1>
+          <p class="tagline">Pin a place. Park, see what's worth shooting, and where to stand.</p>
+        </div>
+        <button id="savedBtn" class="ghost small" type="button">Saved <span id="savedCount" class="count">0</span></button>
+      </div>
+      <form id="searchForm" class="search" role="search" autocomplete="off">
+        <label class="visually-hidden" for="search">Search for a place</label>
+        <input id="search" type="search" placeholder="Search a town, landmark or address" enterkeyhint="search">
+        <button type="submit" class="primary">Search</button>
+      </form>
+      <ul id="searchResults" class="search-results" hidden></ul>
+      <div class="controls">
+        <label>Area <select id="radius">
+          <option value="1000">1 km</option>
+          <option value="2000" selected>2 km</option>
+          <option value="5000">5 km</option>
+          <option value="10000">10 km</option>
+        </select></label>
+        <label>Date <input id="date" type="date"></label>
+        <button id="locateBtn" class="ghost small icon-btn" type="button" aria-label="Use my location" title="Use my location"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+      </div>
+    </header>
+
+    <div class="scroll" id="scroll">
+      <section id="introView" class="view">
+        <h2>How it works</h2>
+        <ol class="steps">
+          <li><strong>Drop a pin</strong> anywhere on the map, or search for a place.</li>
+          <li><strong>Park:</strong> the nearest free car parks first, then ones to check on site.</li>
+          <li><strong>Shoot:</strong> statues, churches, castles, hills and viewpoints, ranked by how photogenic they are.</li>
+          <li><strong>Stand here:</strong> pick a subject to get camera positions with a sightline, the focal length for your 18–150 mm, and the best light.</li>
+        </ol>
+        <p class="muted">Data comes live from OpenStreetMap, Wikipedia, Wikimedia Commons and Open-Meteo. Always check access and parking signs on site.</p>
+        <p class="muted small-print">Map icons: <span class="legend" id="legend"></span></p>
+      </section>
+
+      <section id="placeView" class="view" hidden>
+        <div class="place-head">
+          <div>
+            <p class="eyebrow" id="placeCoords"></p>
+            <h2 id="placeName">Dropped pin</h2>
+          </div>
+          <div class="place-actions">
+            <button id="sharePlace" class="ghost small" type="button">Copy link</button>
+            <button id="savePlace" class="ghost small" type="button">Save</button>
+          </div>
+        </div>
+        <div id="lightStrip" class="light-strip" aria-live="polite"></div>
+
+        <div class="tabs" role="tablist" aria-label="Results">
+          <button role="tab" id="tab-shoot" aria-controls="panel-shoot" aria-selected="true">Shoot <span class="count" id="shootCount">…</span></button>
+          <button role="tab" id="tab-park" aria-controls="panel-park" aria-selected="false" tabindex="-1">Park <span class="count" id="parkCount">…</span></button>
+          <button role="tab" id="tab-views" aria-controls="panel-views" aria-selected="false" tabindex="-1">Views of here</button>
+        </div>
+
+        <div role="tabpanel" id="panel-shoot" aria-labelledby="tab-shoot">
+          <div class="chips" id="chips" role="group" aria-label="Filter subjects"></div>
+          <div id="shootList" class="list" aria-live="polite"></div>
+        </div>
+        <div role="tabpanel" id="panel-park" aria-labelledby="tab-park" hidden>
+          <p class="muted small-print">Free first, then "check on site" (fee not mapped), then paid. Straight-line distance from the pin.</p>
+          <div id="parkList" class="list" aria-live="polite"></div>
+        </div>
+        <div role="tabpanel" id="panel-views" aria-labelledby="tab-views" hidden>
+          <p class="muted">Spots around this place with a view back onto it: viewpoints, high ground, piers and bridges, checked for a terrain sightline.</p>
+          <button id="findTownViews" class="primary wide" type="button">Find views of this place</button>
+          <div id="townViews" class="list" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="subjectView" class="view" hidden>
+        <button id="backBtn" class="ghost small back" type="button">← Back to results</button>
+        <div id="subjectBody"></div>
+      </section>
+
+      <section id="savedView" class="view" hidden>
+        <button id="savedBack" class="ghost small back" type="button">← Back</button>
+        <h2>Saved spots</h2>
+        <p class="muted">Kept in this browser. Export them as GPX for your phone's maps app.</p>
+        <div class="row">
+          <button id="exportGpx" class="primary" type="button">Export GPX</button>
+        </div>
+        <div id="savedList" class="list"></div>
+      </section>
+    </div>
+
+    <footer class="attribution">
+      Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors ·
+      Tiles <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> ·
+      Terrain and weather <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (Copernicus DEM) ·
+      Photos and history from Wikimedia, each linked to its licence.
+    </footer>
+  </aside>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="vendor/maplibre-gl.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

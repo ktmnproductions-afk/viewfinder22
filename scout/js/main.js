@@ -1,0 +1,742 @@
+// Photo Scout: user interface and map.
+import { searchPlaces, reverseGeocode, forecast, wikiSummary, commonsNearby } from './api.js';
+import { findSubjects, findParking, KIND_LABEL, FEE_LABEL } from './places.js';
+import { findVantages, fovWedge } from './vantage.js';
+import { ideasFor } from './ideas.js';
+import { sunTimes, sunPosition } from './sun.js';
+import { destination, formatDistance, formatCoord, compass } from './geo.js';
+import { CAMERA } from './optics.js';
+import { parseShutter, ndTime, formatSeconds, ND_FILTERS, R50_MAX_TIMED, longExposureFor, windAdvice } from './longexposure.js';
+import { findLayerItems, photoDensity, markHiddenGems } from './layers.js';
+import { icon, LAYERS } from './icons.js';
+import { lightPlan } from './vantage.js';
+import { horizontalFov } from './optics.js';
+import { distance, bearing } from './geo.js';
+import { loadSaved, addSaved, removeSaved, toGPX, download, readHash, writeHash, mapsLink } from './store.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LAYER_LABEL = Object.fromEntries(LAYERS.map(l => [l.id, l.label]));
+const hasLayer = (s, id) => (s.layers || []).includes(id);
+
+// ---------- Map ----------
+const STYLES = {
+  liberty: 'https://tiles.openfreemap.org/styles/liberty',
+  positron: 'https://tiles.openfreemap.org/styles/positron',
+  dark: 'https://tiles.openfreemap.org/styles/dark',
+  satellite: {
+    version: 8,
+    sources: {
+      imagery: {
+        type: 'raster', tileSize: 256, maxzoom: 19,
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
+      },
+    },
+    layers: [{ id: 'imagery', type: 'raster', source: 'imagery' }],
+  },
+};
+
+const state = {
+  pin: null,
+  place: null,
+  subjects: [],
+  parking: [],
+  filter: 'all',
+  tz: null,
+  hourly: null,
+  times: null,
+  subject: null,
+  vantages: [],
+  townVantages: [],
+  saved: loadSaved(),
+  markers: { pin: null, subjects: [], parking: [], cameras: [] },
+  ctrl: null,
+  subjectCtrl: null,
+  view: 'intro',
+  styleKey: 'positron',
+};
+
+const hash = readHash();
+const today = new Date();
+$('date').value = hash.date || new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+if (hash.radius && [...$('radius').options].some(o => +o.value === hash.radius)) $('radius').value = String(hash.radius);
+
+const map = new maplibregl.Map({
+  container: 'map',
+  style: STYLES.positron,
+  center: hash.lat != null ? [hash.lng, hash.lat] : [14.4422, 45.3271],
+  zoom: hash.zoom || (hash.lat != null ? 14 : 4.5),
+  attributionControl: { compact: true },
+});
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
+map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
+window.photoScout = { map, state }; // handy for debugging and tests
+
+let styleLoaded = false;
+const styleTimer = setTimeout(() => { if (!styleLoaded) useFallbackStyle('The map server is slow'); }, 12000);
+map.on('error', e => {
+  const msg = String(e?.error?.message || '');
+  if (!styleLoaded && /style|Failed to fetch|NetworkError|404|tiles\.openfreemap/i.test(msg)) useFallbackStyle('The map server could not be reached');
+});
+map.on('style.load', () => {
+  styleLoaded = true;
+  clearTimeout(styleTimer);
+  addOverlayLayers();
+  redrawOverlays();
+});
+function useFallbackStyle(reason) {
+  if (state.styleKey === 'satellite') return;
+  state.styleKey = 'satellite';
+  $('mapStyle').value = 'satellite';
+  map.setStyle(STYLES.satellite);
+  toast(`${reason}, so the satellite map is shown instead.`);
+}
+$('mapStyle').addEventListener('change', e => {
+  state.styleKey = e.target.value;
+  map.setStyle(STYLES[state.styleKey]);
+});
+
+function addOverlayLayers() {
+  const empty = { type: 'FeatureCollection', features: [] };
+  for (const id of ['area', 'sun', 'wedges', 'sightlines']) {
+    if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty });
+  }
+  const add = layer => { if (!map.getLayer(layer.id)) map.addLayer(layer); };
+  add({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#d9f36b', 'line-width': 2, 'line-dasharray': [2, 2], 'line-opacity': .8 } });
+  add({ id: 'sun-line', type: 'line', source: 'sun', paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-opacity': .85 } });
+  add({ id: 'wedge-fill', type: 'fill', source: 'wedges', paint: { 'fill-color': '#5fb8ff', 'fill-opacity': ['case', ['get', 'active'], .28, .1] } });
+  add({ id: 'wedge-line', type: 'line', source: 'wedges', paint: { 'line-color': '#5fb8ff', 'line-width': ['case', ['get', 'active'], 2, 1], 'line-opacity': .8 } });
+  add({ id: 'sightline', type: 'line', source: 'sightlines', paint: { 'line-color': ['get', 'color'], 'line-width': 2, 'line-dasharray': [1, 1.5] } });
+}
+
+function setData(id, features) {
+  const src = map.getSource(id);
+  if (src) src.setData({ type: 'FeatureCollection', features });
+}
+
+function circle(center, radius) {
+  const ring = [];
+  for (let b = 0; b <= 360; b += 6) { const p = destination(center, b, radius); ring.push([p.lng, p.lat]); }
+  return { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } };
+}
+
+function redrawOverlays() {
+  if (!styleLoaded) return;
+  setData('area', state.pin ? [circle(state.pin, +$('radius').value)] : []);
+  const sunF = [];
+  if (state.pin && state.times) {
+    const len = Math.min(+$('radius').value, 3000);
+    const add = (d, color, label) => {
+      if (!d) return;
+      const az = sunPosition(d, state.pin.lat, state.pin.lng).azimuth;
+      const end = destination(state.pin, az, len);
+      sunF.push({ type: 'Feature', properties: { color, label }, geometry: { type: 'LineString', coordinates: [[state.pin.lng, state.pin.lat], [end.lng, end.lat]] } });
+    };
+    add(state.times.sunrise, '#ffb347', 'Sunrise');
+    add(state.times.sunset, '#ff6f61', 'Sunset');
+  }
+  setData('sun', sunF);
+  drawVantageOverlays();
+}
+
+let activeVantage = 0;
+function drawVantageOverlays(activeIndex = activeVantage) {
+  activeVantage = activeIndex;
+  if (!styleLoaded) return;
+  const list = state.view === 'subject' ? state.vantages : state.view === 'place' ? state.townVantages : [];
+  const target = state.view === 'subject' ? state.subject : state.pin;
+  const wedges = [], lines = [];
+  list.forEach((v, i) => {
+    const active = activeIndex === i;
+    if (active) wedges.push({ type: 'Feature', properties: { active }, geometry: { type: 'Polygon', coordinates: [fovWedge(v, v.distance * 1.15)] } });
+    const color = v.los.status === 'clear' ? '#74d8a0' : v.los.status === 'blocked' ? '#ff8a7a' : '#ffc86e';
+    if (target) lines.push({ type: 'Feature', properties: { color }, geometry: { type: 'LineString', coordinates: [[v.lng, v.lat], [target.lng, target.lat]] } });
+  });
+  setData('wedges', wedges);
+  setData('sightlines', lines);
+}
+
+function marker(el, p, onClick) {
+  if (onClick) el.addEventListener('click', ev => { ev.stopPropagation(); onClick(); });
+  return new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([p.lng, p.lat]).addTo(map);
+}
+function clearMarkers(key) {
+  state.markers[key].forEach(m => m.remove());
+  state.markers[key] = [];
+}
+function markerButton(cls, text, title) {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = `mk ${cls}`;
+  el.textContent = text;
+  el.title = title;
+  el.setAttribute('aria-label', title);
+  return el;
+}
+
+// ---------- Views ----------
+function show(view) {
+  state.view = view;
+  for (const v of ['intro', 'place', 'subject', 'saved']) $(`${v}View`).hidden = v !== view;
+  $('scroll').scrollTop = 0;
+  if (view !== 'subject') clearMarkers('cameras');
+  if (view === 'place') renderTownVantageMarkers();
+  drawVantageOverlays();
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
+}
+
+function friendlyError(err) {
+  const m = String(err?.message || err);
+  if (/timeout|abort/i.test(m)) return 'The map data service took too long. Try a smaller area or try again in a minute.';
+  if (/429|rate/i.test(m)) return 'The free map data service is busy. Wait a minute and try again.';
+  return `Could not load map data (${esc(m)}). Check your connection and try again.`;
+}
+
+// ---------- Time and light ----------
+function placeNoon() {
+  const [y, m, d] = $('date').value.split('-').map(Number);
+  const offset = state.hourly?.utc_offset_seconds ?? Math.round(-state.pin.lng / 15) * -3600 * -1 * -1;
+  return new Date(Date.UTC(y, m - 1, d, 12) - (Number.isFinite(offset) ? offset * 1000 : 0));
+}
+const fmtTime = d => d ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: state.tz || undefined }).format(d) : '—';
+
+function hourlyAt(d) {
+  const h = state.hourly?.hourly;
+  if (!h || !d) return null;
+  const local = new Date(d.getTime() + (state.hourly.utc_offset_seconds || 0) * 1000);
+  const key = local.toISOString().slice(0, 13) + ':00';
+  const i = h.time.indexOf(key);
+  if (i < 0) return null;
+  return { cloud: h.cloud_cover?.[i], rain: h.precipitation_probability?.[i], wind: h.wind_speed_10m?.[i] };
+}
+
+function renderLight() {
+  if (!state.pin) return;
+  state.times = sunTimes(placeNoon(), state.pin.lat, state.pin.lng);
+  const t = state.times;
+  const slot = (label, a, b) => `<div class="slot"><span>${label}</span><b>${fmtTime(a)}${b ? '–' + fmtTime(b) : ''}</b></div>`;
+  let html = slot('Morning gold', t.sunrise, t.goldenMorningEnd)
+    + slot('Evening gold', t.goldenEveningStart, t.sunset)
+    + slot('Blue hour', t.sunset, t.blueEveningEnd);
+  const am = hourlyAt(t.sunrise), pm = hourlyAt(t.sunset);
+  const wx = (w, label) => w ? `${label} ${w.cloud ?? '?'}% cloud, ${Math.round(w.wind ?? 0)} km/h${w.rain ? `, ${w.rain}% rain` : ''}` : '';
+  const weather = [wx(am, 'Sunrise'), wx(pm, 'Sunset')].filter(Boolean).join(' · ');
+  const windMax = Math.max(am?.wind ?? -1, pm?.wind ?? -1);
+  const wind = windMax >= 0 ? windAdvice(windMax) : null;
+  html += `<div class="weather" title="Orange lines on the map show where the sun rises and sets. Times in ${esc(state.tz || 'your time zone')}.">${weather ? esc(weather) : 'Forecast shows for the next 2 weeks.'}`
+    + `${wind && wind.level !== 'ok' ? ` <span class="${wind.level === 'warn' ? 'warn' : 'bad'}">${esc(wind.text)}</span>` : ''}`
+    + `<span class="tz"> · ${esc(state.tz || 'local time')}</span></div>`;
+  $('lightStrip').innerHTML = html;
+  redrawOverlays();
+}
+
+// ---------- Pin and area scan ----------
+async function setPin(p, { name = null, zoom = true } = {}) {
+  state.ctrl?.abort();
+  const ctrl = state.ctrl = new AbortController();
+  const signal = ctrl.signal;
+  state.pin = { lat: p.lat, lng: p.lng };
+  state.subjects = []; state.parking = []; state.townVantages = []; state.vantages = []; state.subject = null;
+  state.hourly = null; state.tz = null;
+
+  if (state.markers.pin) state.markers.pin.remove();
+  const pinEl = document.createElement('div');
+  pinEl.className = 'mk pin';
+  pinEl.title = 'Your pin';
+  state.markers.pin = new maplibregl.Marker({ element: pinEl, anchor: 'bottom' }).setLngLat([p.lng, p.lat]).addTo(map);
+  clearMarkers('subjects'); clearMarkers('parking'); clearMarkers('cameras');
+
+  const radius = +$('radius').value;
+  if (zoom) map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), radius <= 1000 ? 15 : radius <= 2000 ? 14 : radius <= 5000 ? 12.5 : 11.5), duration: 600 });
+  writeHash({ ...state.pin, zoom: null, radius, date: $('date').value });
+
+  $('placeName').textContent = name || 'Dropped pin';
+  $('placeCoords').textContent = formatCoord(state.pin);
+  $('townViews').innerHTML = '';
+  $('shootCount').textContent = '…';
+  $('parkCount').textContent = '…';
+  $('shootList').innerHTML = '<div class="loading">Looking for things worth photographing…</div>';
+  $('parkList').innerHTML = '<div class="loading">Looking for parking…</div>';
+  selectTab('shoot');
+  show('place');
+  renderLight();
+
+  reverseGeocode(state.pin, { signal }).then(r => {
+    if (signal.aborted || !r) return;
+    state.place = r;
+    if (!name) $('placeName').textContent = r.town || r.label || 'Dropped pin';
+  });
+  forecast(state.pin, $('date').value, { signal }).then(f => {
+    if (signal.aborted || !f) return;
+    state.hourly = f;
+    state.tz = f.timezone || null;
+    renderLight();
+  });
+
+  Promise.allSettled([
+    findSubjects(state.pin, radius, { signal }),
+    findLayerItems(state.pin, radius, { signal }),
+  ]).then(([main, extra]) => {
+    if (signal.aborted) return;
+    if (main.status === 'rejected' && extra.status === 'rejected') throw main.reason;
+    const list = [...(main.value || [])];
+    for (const x of extra.value || []) {
+      // A fountain or tower can come from both queries: keep one, merge its layers.
+      const same = list.find(s => s.id === x.id || (s.tags.name && s.tags.name === x.tags.name && distance(s, x) < 90));
+      if (same) same.layers = [...new Set([...(same.layers || []), ...x.layers])];
+      else list.push(x);
+    }
+    list.sort((p, q) => q.score - p.score);
+    state.subjects = list;
+    state.layersFailed = extra.status === 'rejected';
+    renderSubjects();
+    return photoDensity(state.pin, radius, { signal }).then(photos => {
+      if (signal.aborted) return;
+      if (markHiddenGems(state.subjects, photos)) renderSubjects();
+    }).catch(() => {});
+  }).catch(err => {
+    if (signal.aborted) return;
+    $('shootCount').textContent = '!';
+    $('shootList').innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
+    $('shootList').querySelector('[data-retry]').onclick = () => setPin(state.pin, { name, zoom: false });
+  });
+
+  findParking(state.pin, { signal }).then(list => {
+    if (signal.aborted) return;
+    state.parking = list;
+    renderParking();
+  }).catch(err => {
+    if (signal.aborted) return;
+    $('parkCount').textContent = '!';
+    $('parkList').innerHTML = `<div class="error">${friendlyError(err)}</div>`;
+  });
+}
+
+function subjectMeta(s) {
+  return `${s.label || KIND_LABEL[s.kind] || s.kind} · ${formatDistance(s.distance)} ${compass(s.bearing)} of the pin`;
+}
+function layerTags(s) {
+  const extra = (s.layers || []).filter(l => l !== s.category);
+  return extra.length ? `<span class="layer-tags">${extra.map(l => `<span class="layer-tag ${l}">${icon(l, 12)} ${esc(LAYER_LABEL[l])}</span>`).join('')}</span>` : '';
+}
+const badge = (s, extra = '') => `<span class="badge ${s.category}${extra}" aria-hidden="true">${icon(s.category, 18)}</span>`;
+
+function renderSubjects() {
+  const f = state.filter;
+  const list = state.subjects.filter(s => f === 'all' || s.category === f || hasLayer(s, f));
+  $('shootCount').textContent = state.subjects.length;
+  if (!state.subjects.length) {
+    $('shootList').innerHTML = '<div class="empty">Nothing photogenic is mapped here yet. Try a bigger area, or open “Views of here” for spots with a view onto this place.</div>';
+  } else if (!list.length) {
+    $('shootList').innerHTML = '<div class="empty">Nothing in this group. Try another filter.</div>';
+  } else {
+    $('shootList').innerHTML = list.slice(0, 80).map(s => `
+      <button class="item" type="button" data-subject="${esc(s.id)}">
+        ${badge(s)}
+        <span class="body"><span class="title">${esc(s.name)}</span><span class="meta">${esc(subjectMeta(s))}</span>${layerTags(s)}</span>
+        <span class="score"><b>${s.score}</b>score</span>
+      </button>`).join('');
+  }
+  $('shootList').querySelectorAll('[data-subject]').forEach(b => b.addEventListener('click', () => openSubject(state.subjects.find(s => s.id === b.dataset.subject))));
+
+  clearMarkers('subjects');
+  for (const s of list.slice(0, 120)) {
+    const el = markerButton(s.category, '', `${s.name} (${s.label || KIND_LABEL[s.kind]})`);
+    el.innerHTML = icon(s.category, 15) + (hasLayer(s, 'gem') ? `<span class="mk-flag gem">${icon('gem', 10)}</span>` : hasLayer(s, 'long') && s.category !== 'long' ? `<span class="mk-flag long">${icon('long', 10)}</span>` : '');
+    el.dataset.id = s.id;
+    state.markers.subjects.push(marker(el, s, () => openSubject(s)));
+  }
+}
+
+function renderParking() {
+  const list = state.parking;
+  $('parkCount').textContent = list.filter(p => p.fee === 'free').length || list.length;
+  if (!list.length) {
+    $('parkList').innerHTML = '<div class="empty">No car parks are mapped within 4 km. Street parking may still exist: check signs on site.</div>';
+  } else {
+    $('parkList').innerHTML = list.slice(0, 30).map(p => `
+      <div class="item">
+        <span class="badge ${p.fee}" aria-hidden="true">${icon('parking', 18)}</span>
+        <span class="body">
+          <span class="fee ${p.fee}">${FEE_LABEL[p.fee]}</span>
+          <span class="title">${esc(p.name)}</span>
+          <span class="meta">${formatDistance(p.distance)} from the pin · ${esc(p.kind)}</span>
+          ${p.notes.length ? `<span class="notes">${esc(p.notes.join(' · '))}</span>` : ''}
+          <span class="links"><a href="${mapsLink(p)}" target="_blank" rel="noopener">Directions</a><button class="ghost small" type="button" data-zoom="${p.lat},${p.lng}">Show on map</button><a href="${p.osmUrl}" target="_blank" rel="noopener">Map data</a></span>
+        </span>
+      </div>`).join('');
+    $('parkList').querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => {
+      const [lat, lng] = b.dataset.zoom.split(',').map(Number);
+      map.easeTo({ center: [lng, lat], zoom: 17 });
+    }));
+  }
+  clearMarkers('parking');
+  for (const p of list.slice(0, 60)) {
+    state.markers.parking.push(marker(markerButton(`parking ${p.fee}`, 'P', `${FEE_LABEL[p.fee]} parking: ${p.name}, ${formatDistance(p.distance)}`), p, () => {
+      selectTab('park');
+      show('place');
+    }));
+  }
+}
+
+// ---------- Subject detail ----------
+function vantageCard(v, i, target) {
+  const los = v.los.status === 'clear'
+    ? `<span class="ok">Clear over the terrain</span>`
+    : v.los.status === 'blocked'
+      ? `<span class="bad">Terrain may block the view (${Math.abs(v.los.margin)} m)</span>`
+      : v.los.status === 'onsite' ? '<span class="ok">You stand on the line itself</span>'
+      : `<span class="warn">Not checked</span>`;
+  const height = v.elevDiff == null ? '' : v.elevDiff > 3 ? `${v.elevDiff} m above the subject` : v.elevDiff < -3 ? `${-v.elevDiff} m below the subject` : 'About level with the subject';
+  const light = v.light?.best ? `${v.light.best.label}, ${v.light.best.light} (about ${fmtTime(v.light.best.time)})` : '';
+  const ideas = ideasFor(target, { vantage: v, tz: state.tz, times: state.times });
+  const spotLE = ['pier', 'bridge'].includes(v.spot) ? ' · good for long exposures over water' : '';
+  return `
+    <article class="vantage" data-v="${i}">
+      <div class="vantage-head">
+        <span class="badge camera" aria-hidden="true">${i + 1}</span>
+        <div class="body">
+          <span class="title">${esc(v.spotLabel)}${v.name ? `: ${esc(v.name)}` : ''}</span>
+          <span class="meta">${formatDistance(v.distance)} away, looking ${v.viewCompass} (${Math.round(v.viewBearing)}°)${spotLE}</span>
+        </div>
+      </div>
+      <dl class="facts">
+        <dt>Lens</dt><dd><b>${v.lens.focal} mm</b> (≈${v.lens.equivalent} mm full-frame, ${Math.round(v.lens.fov)}° wide)${v.lens.note ? `<br><span class="warn">${esc(v.lens.note)}</span>` : ''}</dd>
+        <dt>Sightline</dt><dd>${los}</dd>
+        ${height ? `<dt>Height</dt><dd>${height}</dd>` : ''}
+        ${light ? `<dt>Light</dt><dd>${esc(light)}</dd>` : ''}
+      </dl>
+      <div class="links">
+        <button class="ghost small" type="button" data-show="${i}">Show on map</button>
+        <a href="${mapsLink(v)}" target="_blank" rel="noopener">Directions</a>
+        <button class="ghost small" type="button" data-save-v="${i}">Save spot</button>
+      </div>
+      <details class="more"><summary>Photo ideas from here</summary>${ideasHTML(ideas)}</details>
+    </article>`;
+}
+
+function ideasHTML(ideas) {
+  return `<ul class="ideas">${ideas.map(i => `<li><b>${esc(i.title)}</b>${esc(i.how)}<span class="settings">${esc(i.settings)}</span></li>`).join('')}</ul>`;
+}
+
+function ndCalculatorHTML(kind) {
+  const le = longExposureFor(kind);
+  const stops = le?.stops || 10;
+  return `
+    <div class="section" id="ndCalc">
+      <h3>Long exposure calculator</h3>
+      ${le ? `<p class="muted">${esc(le.scene)}: aim for ${esc(le.target)}. ${esc(le.tip)}</p>` : ''}
+      <div class="controls">
+        <label>Metered shutter <input id="ndBase" value="1/125" size="6" inputmode="decimal" aria-describedby="ndHelp"></label>
+        <label>ND filter <select id="ndStops">${ND_FILTERS.map(f => `<option value="${f.stops}" ${f.stops === stops ? 'selected' : ''}>${f.name}, ${f.stops} stops</option>`).join('')}</select></label>
+      </div>
+      <p id="ndHelp" class="small-print muted">Meter without the filter at f/8–f/11, ISO 100, then put the filter on.</p>
+      <p id="ndResult" aria-live="polite"></p>
+    </div>`;
+}
+
+function wireNdCalculator() {
+  const update = () => {
+    const base = parseShutter($('ndBase').value);
+    const stops = +$('ndStops').value;
+    if (!base) { $('ndResult').innerHTML = '<span class="warn">Type a shutter speed like 1/125 or 0.5.</span>'; return; }
+    const t = ndTime(base, stops);
+    const bulb = t > R50_MAX_TIMED ? ' Use Bulb with a remote or the R50’s bulb timer.' : '';
+    $('ndResult').innerHTML = `With the filter: <b>${formatSeconds(t)}</b>.${esc(bulb)}`;
+  };
+  $('ndBase').addEventListener('input', update);
+  $('ndStops').addEventListener('change', update);
+  update();
+}
+
+async function openSubject(s) {
+  if (!s) return;
+  state.subjectCtrl?.abort();
+  const ctrl = state.subjectCtrl = new AbortController();
+  const signal = ctrl.signal;
+  state.subject = s;
+  state.vantages = [];
+  show('subject');
+  document.querySelectorAll('.mk.selected').forEach(e => e.classList.remove('selected'));
+  document.querySelector(`.mk[data-id="${CSS.escape(s.id)}"]`)?.classList.add('selected');
+  map.easeTo({ center: [s.lng, s.lat], zoom: Math.max(map.getZoom(), 15), duration: 500 });
+
+  const isSaved = state.saved.some(x => x.id === s.id);
+  $('subjectBody').innerHTML = `
+    <div class="subject-head">
+      ${badge(s)}
+      <div><h2>${esc(s.name)}</h2><p class="eyebrow">${esc(subjectMeta(s))} · photo score ${s.score}</p>${layerTags(s)}</div>
+    </div>
+    ${layerNotes(s)}
+    <div class="row">
+      <button class="primary" type="button" id="findSpots">${s.kind === 'lines' ? 'Where to stand' : 'Where to shoot it from'}</button>
+      <a class="btn ghost" href="${mapsLink(s)}" target="_blank" rel="noopener">Directions</a>
+      <button class="ghost" type="button" id="saveSubject">${isSaved ? 'Saved' : 'Save'}</button>
+    </div>
+    <div id="vantageList" class="list" aria-live="polite"></div>
+    <div class="section"><h3>History</h3><p class="small-print"><a href="${s.osmUrl}" target="_blank" rel="noopener">Map data for this place</a></p><div id="wiki"><div class="loading">Looking up history…</div></div></div>
+    <div class="section"><h3>Photos taken nearby</h3><div id="photos"><div class="loading">Looking for photos…</div></div></div>
+    <div class="section"><h3>Photo ideas</h3>${ideasHTML(ideasFor(s, { tz: state.tz, times: state.times }))}</div>
+    ${hasLayer(s, 'long') ? ndCalculatorHTML(s.kind) : ''}`;
+  $('findSpots').addEventListener('click', () => s.kind === 'lines' ? showLineEnds(s) : runVantages(s, 'subject', $('vantageList'), signal));
+  $('saveSubject').addEventListener('click', () => {
+    state.saved = addSaved({ id: s.id, name: s.name, lat: s.lat, lng: s.lng, type: KIND_LABEL[s.kind], note: subjectMeta(s) });
+    $('saveSubject').textContent = 'Saved';
+    renderSavedCount();
+  });
+  if (hasLayer(s, 'long')) wireNdCalculator();
+
+  if (s.tags.wikipedia || s.tags.wikidata) {
+    wikiSummary(s.tags, { signal }).then(w => {
+      if (signal.aborted) return;
+      $('wiki').innerHTML = w
+        ? `<div class="wiki">${w.thumbnail ? `<img src="${esc(w.thumbnail)}" alt="">` : ''}<div><p>${esc(w.extract)}</p><a href="${esc(w.url)}" target="_blank" rel="noopener">Read more on Wikipedia (${esc(w.lang)})</a></div></div>`
+        : noHistory(s);
+    }).catch(() => { if (!signal.aborted) $('wiki').innerHTML = noHistory(s); });
+  } else {
+    $('wiki').innerHTML = noHistory(s);
+  }
+
+  const radius = s.kind === 'peak' || s.kind === 'castle' || s.kind === 'viewpoint' ? 500 : 150;
+  commonsNearby(s, radius, { signal }).then(list => {
+    if (signal.aborted) return;
+    $('photos').innerHTML = list.length
+      ? `<div class="photos">${list.slice(0, 9).map(p => `<a href="${esc(p.page)}" target="_blank" rel="noopener" title="${esc(p.title)}${p.author ? ' by ' + esc(p.author) : ''}${p.licence ? ' (' + esc(p.licence) + ')' : ''}"><img src="${esc(p.thumb)}" alt="${esc(p.title)}" loading="lazy"></a>`).join('')}</div><p class="small-print muted">Geotagged photos from Wikimedia Commons. Tap one for its author and licence.</p>`
+      : '<div class="empty">No geotagged photos found right here.</div>';
+  }).catch(() => { if (!signal.aborted) $('photos').innerHTML = '<div class="empty">Photos could not be loaded.</div>'; });
+}
+
+function layerNotes(s) {
+  const notes = [];
+  if (hasLayer(s, 'gem')) notes.push(`${icon('gem', 14)} <b>Hidden gem:</b> ${s.photoCount ? 'only one geotagged photo' : 'no geotagged photos'} on Wikimedia Commons within 80 m, and no Wikipedia article. Few people shoot it.`);
+  if (s.kind === 'rooftop') notes.push(`${icon('rooftop', 14)} <b>${s.climbable ? 'Climb it for a view over the rooftops.' : 'Not open to the public according to the map.'}</b> ${esc((s.notes || []).join(' · ') || 'Opening hours and fees are not mapped: check before you go.')}`);
+  if (s.kind === 'lines') notes.push(`${icon('lines', 14)} <b>${Math.round(s.length)} m, ${Math.round(s.straightness * 100)}% straight.</b> ${esc(s.standNote)}`);
+  if (hasLayer(s, 'reflection')) {
+    const am = hourlyAt(state.times?.sunrise), pm = hourlyAt(state.times?.sunset);
+    const calm = [am && `${Math.round(am.wind)} km/h at sunrise`, pm && `${Math.round(pm.wind)} km/h at sunset`].filter(Boolean).join(', ');
+    notes.push(`${icon('reflection', 14)} <b>Reflections need still air.</b> Best around sunrise (${fmtTime(state.times?.sunrise)}) when wind is usually lowest${calm ? `. Forecast wind: ${esc(calm)}` : ''}.`);
+  }
+  return notes.length ? `<div class="layer-notes">${notes.map(n => `<p>${n}</p>`).join('')}</div>` : '';
+}
+
+/** For a leading line, the camera positions are its two ends, looking along it. */
+function showLineEnds(s) {
+  const [a, b] = s.ends;
+  const make = (from, to, which) => {
+    const view = bearing(from, to);
+    return {
+      lat: from.lat, lng: from.lng, name: '', spot: 'line', spotLabel: `${which} end of the ${s.label.toLowerCase()}`,
+      distance: distance(from, to), viewBearing: view, viewCompass: compass(view), fromTarget: 0,
+      lens: { focal: 18, ideal: 18, equivalent: 29, fov: horizontalFov(18), note: '' },
+      los: { status: 'onsite', margin: null }, elevDiff: null,
+      light: lightPlan(to, from, placeNoon()), score: 0,
+    };
+  };
+  state.vantages = [make(a, b, 'This'), make(b, a, 'Far')];
+  renderVantages({ vantages: state.vantages, checked: 2, band: { near: 0, far: s.length, size: s.length, axis: 'width', sizeSource: 'mapped length' }, terrainChecked: false, lineMode: true }, { ...s, lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 }, 'subject', $('vantageList'));
+}
+
+function noHistory(s) {
+  const q = encodeURIComponent(`${s.tags.name || s.name} ${state.place?.town || ''}`.trim());
+  return `<div class="empty">No history article is linked to this place in OpenStreetMap. <a href="https://www.google.com/search?q=${q}+history" target="_blank" rel="noopener">Search the web</a></div>`;
+}
+
+async function runVantages(target, mode, container, signal) {
+  const btn = mode === 'subject' ? $('findSpots') : $('findTownViews');
+  btn.disabled = true;
+  container.innerHTML = `<div class="loading">Checking spots around ${esc(target.name || 'this place')} for a clear view and the right focal length…</div>`;
+  try {
+    const res = await findVantages(target, { mode, date: placeNoon(), signal });
+    if (signal.aborted) return;
+    if (mode === 'subject') state.vantages = res.vantages; else state.townVantages = res.vantages;
+    renderVantages(res, target, mode, container);
+  } catch (err) {
+    if (signal.aborted) return;
+    container.innerHTML = `<div class="error">${friendlyError(err)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderVantages(res, target, mode, container) {
+  const list = res.vantages;
+  const head = res.lineMode ? '<p class="small-print muted">Stand at either end, camera low, and look along the line. 18–24 mm makes it stretch into the frame.</p>' : `<p class="small-print muted">Checked ${res.checked} spots ${formatDistance(res.band.near)}–${formatDistance(res.band.far)} away, sized for a ${Math.round(res.band.size)} m ${res.band.axis === 'height' ? 'tall' : 'wide'} subject (${esc(res.band.sizeSource)}) on the ${CAMERA.minFocal}–${CAMERA.maxFocal} mm.${res.terrainChecked ? ` Sightlines use 90 m terrain data, so buildings and trees are not included.` : ' Terrain data was unavailable, so sightlines are not checked.'}</p>`;
+  if (!list.length) {
+    container.innerHTML = head + '<div class="empty">No mapped paths or viewpoints at the right distance. Try the satellite map to look for open ground.</div>';
+    return;
+  }
+  container.innerHTML = head + list.map((v, i) => vantageCard(v, i, mode === 'town' ? { ...target, kind: 'town' } : target)).join('');
+  if (res.lineMode) container.querySelectorAll('.vantage .facts dd b').forEach(b => { b.textContent = '18–24 mm'; });
+  container.querySelectorAll('[data-show]').forEach(b => b.addEventListener('click', () => focusVantage(+b.dataset.show, list, target)));
+  container.querySelectorAll('[data-save-v]').forEach(b => b.addEventListener('click', () => {
+    const v = list[+b.dataset.saveV];
+    state.saved = addSaved({ id: `v-${v.lat.toFixed(5)},${v.lng.toFixed(5)}`, name: `Shoot ${target.name || 'view'} from here`, lat: v.lat, lng: v.lng, type: 'Camera position', note: `${v.lens.focal} mm, looking ${v.viewCompass}, ${formatDistance(v.distance)} away` });
+    b.textContent = 'Saved';
+    renderSavedCount();
+  }));
+
+  const key = 'cameras';
+  clearMarkers(key);
+  list.forEach((v, i) => {
+    state.markers[key].push(marker(markerButton('camera', String(i + 1), `Camera position ${i + 1}: ${v.lens.focal} mm, ${formatDistance(v.distance)}`), v, () => focusVantage(i, list, target)));
+  });
+  drawVantageOverlays(0);
+  container.querySelector('.vantage')?.classList.add('active');
+  const bounds = new maplibregl.LngLatBounds([target.lng, target.lat], [target.lng, target.lat]);
+  list.forEach(v => bounds.extend([v.lng, v.lat]));
+  map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 17, duration: 600 });
+}
+
+function renderTownVantageMarkers() {
+  if (!state.townVantages.length) return;
+  clearMarkers('cameras');
+  state.townVantages.forEach((v, i) => state.markers.cameras.push(marker(markerButton('camera', String(i + 1), `View ${i + 1}`), v, () => focusVantage(i, state.townVantages, state.pin))));
+}
+
+function focusVantage(i, list, target) {
+  const v = list[i];
+  document.querySelectorAll('.vantage').forEach(el => el.classList.toggle('active', +el.dataset.v === i));
+  document.querySelector(`.vantage[data-v="${i}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  drawVantageOverlays(i);
+  const bounds = new maplibregl.LngLatBounds([v.lng, v.lat], [v.lng, v.lat]).extend([target.lng, target.lat]);
+  map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 18, duration: 500 });
+}
+
+function mapPadding() {
+  const mobile = matchMedia('(max-width: 720px)').matches;
+  return mobile ? { top: 60, bottom: window.innerHeight * 0.55, left: 30, right: 30 } : { top: 60, bottom: 60, left: 440, right: 60 };
+}
+
+// ---------- Saved ----------
+function renderSavedCount() { $('savedCount').textContent = state.saved.length; }
+function renderSaved() {
+  $('savedList').innerHTML = state.saved.length
+    ? state.saved.map(x => `
+      <div class="item"><span class="body"><span class="title">${esc(x.name)}</span><span class="meta">${esc(x.type || '')}${x.note ? ' · ' + esc(x.note) : ''}</span>
+        <span class="links"><button class="ghost small" type="button" data-go="${esc(x.id)}">Show</button><a href="${mapsLink(x)}" target="_blank" rel="noopener">Directions</a><button class="ghost small" type="button" data-del="${esc(x.id)}">Remove</button></span></span></div>`).join('')
+    : '<div class="empty">Nothing saved yet. Use Save on a place, subject or camera position.</div>';
+  $('savedList').querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => { state.saved = removeSaved(b.dataset.del); renderSaved(); renderSavedCount(); }));
+  $('savedList').querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
+    const x = state.saved.find(s => s.id === b.dataset.go);
+    if (x) map.easeTo({ center: [x.lng, x.lat], zoom: 16 });
+  }));
+  $('exportGpx').disabled = !state.saved.length;
+}
+let viewBeforeSaved = 'intro';
+$('savedBtn').addEventListener('click', () => { if (state.view !== 'saved') viewBeforeSaved = state.view; renderSaved(); show('saved'); });
+$('savedBack').addEventListener('click', () => show(viewBeforeSaved));
+$('exportGpx').addEventListener('click', () => download('photo-scout-spots.gpx', toGPX(state.saved)));
+$('savePlace').addEventListener('click', () => {
+  if (!state.pin) return;
+  const name = $('placeName').textContent;
+  state.saved = addSaved({ id: `p-${state.pin.lat.toFixed(5)},${state.pin.lng.toFixed(5)}`, name, lat: state.pin.lat, lng: state.pin.lng, type: 'Place' });
+  renderSavedCount();
+  toast(`Saved ${name}.`);
+});
+$('sharePlace').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(location.href); toast('Link copied.'); } catch { toast(location.href); }
+});
+
+// ---------- Tabs, filters, search ----------
+function selectTab(name) {
+  for (const t of ['shoot', 'park', 'views']) {
+    const on = t === name;
+    $(`tab-${t}`).setAttribute('aria-selected', String(on));
+    $(`tab-${t}`).tabIndex = on ? 0 : -1;
+    $(`panel-${t}`).hidden = !on;
+  }
+}
+const tabs = ['shoot', 'park', 'views'];
+tabs.forEach((t, i) => {
+  $(`tab-${t}`).addEventListener('click', () => selectTab(t));
+  $(`tab-${t}`).addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    selectTab(next);
+    $(`tab-${next}`).focus();
+  });
+});
+$('chips').innerHTML = LAYERS.map(l => `<button class="chip" type="button" aria-pressed="${l.id === 'all'}" data-cat="${l.id}">${l.id === 'all' ? '' : icon(l.id, 12) + ' '}${esc(l.label)}</button>`).join('');
+$('chips').addEventListener('click', e => {
+  const chip = e.target.closest('[data-cat]');
+  if (!chip) return;
+  state.filter = chip.dataset.cat;
+  $('chips').querySelectorAll('[data-cat]').forEach(c => c.setAttribute('aria-pressed', String(c === chip)));
+  renderSubjects();
+});
+$('backBtn').addEventListener('click', () => {
+  state.subjectCtrl?.abort();
+  state.vantages = [];
+  show('place');
+});
+$('findTownViews').addEventListener('click', () => {
+  const name = $('placeName').textContent;
+  runVantages({ ...state.pin, name, kind: 'town', tags: {} }, 'town', $('townViews'), state.ctrl.signal);
+});
+
+let searchCtrl;
+$('searchForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('search').value.trim();
+  if (!q) return;
+  const coords = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (coords) { $('searchResults').hidden = true; setPin({ lat: +coords[1], lng: +coords[2] }); return; }
+  searchCtrl?.abort();
+  searchCtrl = new AbortController();
+  const ul = $('searchResults');
+  ul.hidden = false;
+  ul.innerHTML = '<li class="loading">Searching…</li>';
+  try {
+    const results = await searchPlaces(q, { signal: searchCtrl.signal });
+    ul.innerHTML = results.length
+      ? results.map((r, i) => `<li><button type="button" data-i="${i}">${esc(r.name)}<small>${esc(r.context)}</small></button></li>`).join('')
+      : '<li class="empty">No places found. Try another spelling, or click the map.</li>';
+    ul.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => {
+      const r = results[+b.dataset.i];
+      ul.hidden = true;
+      setPin(r, { name: r.name });
+    }));
+  } catch (err) {
+    if (!searchCtrl.signal.aborted) ul.innerHTML = '<li class="error">Search is not responding. Click the map instead, or try again.</li>';
+  }
+});
+
+$('locateBtn').addEventListener('click', () => {
+  if (!navigator.geolocation) { toast('Location is not available in this browser.'); return; }
+  navigator.geolocation.getCurrentPosition(
+    pos => setPin({ lat: pos.coords.latitude, lng: pos.coords.longitude }, { name: 'Your location' }),
+    () => toast('Could not get your location. Allow location access, or click the map.'),
+    { enableHighAccuracy: true, timeout: 10000 },
+  );
+});
+
+$('radius').addEventListener('change', () => { if (state.pin) setPin(state.pin, { name: $('placeName').textContent, zoom: true }); });
+$('date').addEventListener('change', () => {
+  if (!state.pin) return;
+  writeHash({ ...state.pin, radius: +$('radius').value, date: $('date').value });
+  forecast(state.pin, $('date').value).then(f => { if (f) { state.hourly = f; state.tz = f.timezone || state.tz; } renderLight(); });
+  renderLight();
+});
+
+map.on('click', e => setPin({ lat: e.lngLat.lat, lng: e.lngLat.lng }, { zoom: false }));
+
+// Bottom sheet on phones: tap the handle to cycle sizes.
+$('sheetHandle').addEventListener('click', () => {
+  const p = $('panel');
+  if (p.classList.contains('expanded')) { p.classList.remove('expanded'); p.classList.add('collapsed'); }
+  else if (p.classList.contains('collapsed')) p.classList.remove('collapsed');
+  else p.classList.add('expanded');
+});
+
+$('legend').innerHTML = LAYERS.filter(l => l.id !== 'all').map(l => `<span class="legend-item"><span class="mk-dot ${l.id}">${icon(l.id, 11)}</span>${esc(l.label)}</span>`).join('') + `<span class="legend-item"><span class="mk-dot free">${icon('parking', 11)}</span>Parking</span><span class="legend-item"><span class="mk-dot camera">${icon('camera', 11)}</span>Camera position</span>`;
+renderSavedCount();
+if (hash.lat != null) map.once('load', () => setPin({ lat: hash.lat, lng: hash.lng }, { zoom: false }));

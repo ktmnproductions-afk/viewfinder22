@@ -1,0 +1,177 @@
+// Unit tests for the pure modules. Run: node --test scout/tests/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { distance, bearing, destination, compass, closestOnLine } from '../js/geo.js';
+import { focalFor, distanceFor, lensAdvice, horizontalFov, subjectSize } from '../js/optics.js';
+import { sunTimes, sunPosition, lightingFor } from '../js/sun.js';
+import { parseShutter, ndTime, formatSeconds, windAdvice } from '../js/longexposure.js';
+import { classify, toSubjects, parkingFee, toParking } from '../js/places.js';
+import { distanceBand, candidatesFrom, lineOfSight } from '../js/vantage.js';
+import { toLayerItems, straightness, markHiddenGems } from '../js/layers.js';
+import { ideasFor } from '../js/ideas.js';
+
+const rijeka = { lat: 45.3271, lng: 14.4422 };
+const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} not within ${tol} of ${b}`);
+
+test('geo: distance, bearing and destination agree', () => {
+  const p = destination(rijeka, 90, 1000);
+  near(distance(rijeka, p), 1000, 0.5);
+  near(bearing(rijeka, p), 90, 0.1);
+  assert.equal(compass(44), 'NE');
+  const c = closestOnLine({ lat: 45.001, lng: 14.0005 }, [{ lat: 45, lng: 14 }, { lat: 45, lng: 14.001 }]);
+  near(c.dist, 111, 2);
+});
+
+test('optics: R50 focal length maths', () => {
+  // 30 m church, 60% of the 14.9 mm frame height, from 200 m: f = 0.6*14.9*200/30 ≈ 59.6 mm
+  near(focalFor(30, 200), 59.6, 0.1);
+  near(distanceFor(30, focalFor(30, 200)), 200, 1e-6);
+  near(horizontalFov(18), 63.6, 0.3);
+  const a = lensAdvice(4, 500);
+  assert.equal(a.focal, 150);
+  assert.match(a.note, /small even at 150/);
+  assert.equal(lensAdvice(30, 200).equivalent, Math.round(60 * 1.6));
+  assert.equal(subjectSize({ kind: 'church', tags: { height: '42' } }).size, 42);
+});
+
+test('sun: London equinox times are right within 5 minutes', () => {
+  const t = sunTimes(new Date(Date.UTC(2024, 2, 20, 12)), 51.5, -0.13);
+  const mins = d => d.getUTCHours() * 60 + d.getUTCMinutes();
+  near(mins(t.sunrise), 6 * 60 + 3, 5);
+  near(mins(t.sunset), 18 * 60 + 13, 5);
+  assert.ok(t.blueMorningStart < t.sunrise && t.sunrise < t.goldenMorningEnd && t.goldenEveningStart < t.sunset && t.sunset < t.blueEveningEnd);
+  const noon = sunPosition(t.solarNoon, 51.5, -0.13);
+  near(noon.azimuth, 180, 2);
+  assert.equal(lightingFor(90, 270), 'front-lit');
+  assert.equal(lightingFor(90, 100), 'backlit');
+  assert.equal(lightingFor(90, 180), 'side-lit');
+});
+
+test('long exposure: ND maths and wind advice', () => {
+  assert.equal(parseShutter('1/125'), 1 / 125);
+  assert.equal(parseShutter('2s'), 2);
+  near(ndTime(1 / 125, 10), 8.19, 0.01);
+  assert.equal(formatSeconds(ndTime(1 / 60, 15)), '9 min 6 s');
+  assert.equal(formatSeconds(1 / 250), '1/250 s');
+  assert.equal(windAdvice(45).level, 'bad');
+  assert.equal(windAdvice(5).level, 'ok');
+});
+
+test('places: classify, rank and skip plaques', () => {
+  assert.equal(classify({ historic: 'castle', name: 'Trsat' }).kind, 'castle');
+  assert.equal(classify({ tourism: 'artwork', artwork_type: 'statue' }).kind, 'statue');
+  assert.equal(classify({ historic: 'memorial', memorial: 'plaque' }), null);
+  assert.equal(classify({ man_made: 'pier', name: 'Molo longo' }).kind, 'waterfront');
+  const els = [
+    { type: 'node', id: 1, lat: 45.33, lon: 14.44, tags: { historic: 'castle', name: 'Castle', wikidata: 'Q1' } },
+    { type: 'way', id: 2, center: { lat: 45.33, lon: 14.4401 }, tags: { historic: 'castle', name: 'Castle' } },
+    { type: 'node', id: 3, lat: 45.331, lon: 14.441, tags: { historic: 'memorial' } },
+  ];
+  const s = toSubjects(els, rijeka);
+  assert.equal(s.length, 2, 'castle mapped twice is merged');
+  assert.equal(s[0].id, 'node/1');
+  assert.ok(s[0].score > s[1].score);
+  assert.deepEqual(s[0].layers, ['long']);
+});
+
+test('parking: free first, then check on site, then paid; private dropped', () => {
+  assert.equal(parkingFee({ fee: 'no' }), 'free');
+  assert.equal(parkingFee({ fee: 'yes' }), 'paid');
+  assert.equal(parkingFee({ fee: 'yes @ (Mo-Sa 08:00-20:00)' }), 'paid');
+  assert.equal(parkingFee({}), 'unknown');
+  const p = toParking([
+    { type: 'node', id: 1, lat: 45.3272, lon: 14.4423, tags: { amenity: 'parking', fee: 'yes' } },
+    { type: 'node', id: 2, lat: 45.3300, lon: 14.4500, tags: { amenity: 'parking' } },
+    { type: 'node', id: 3, lat: 45.3400, lon: 14.4600, tags: { amenity: 'parking', fee: 'no' } },
+    { type: 'node', id: 4, lat: 45.3271, lon: 14.4422, tags: { amenity: 'parking', access: 'private' } },
+  ], rijeka);
+  assert.deepEqual(p.map(x => x.fee), ['free', 'unknown', 'paid']);
+});
+
+test('vantage: distance band and candidates snap to walkable ways', () => {
+  const church = { ...rijeka, kind: 'church', tags: {} };
+  const band = distanceBand(church, 'subject');
+  assert.ok(band.near > 60 && band.near < 100, `near ${band.near}`);
+  assert.ok(band.far > 400 && band.far <= 900, `far ${band.far}`);
+  const sample = { ...destination(church, 0, 200), snap: 40 };
+  const w1 = destination(church, 0, 205);
+  const elements = [
+    { type: 'way', id: 9, tags: { highway: 'footway' }, geometry: [{ lat: w1.lat, lon: w1.lng - 0.001 }, { lat: w1.lat, lon: w1.lng + 0.001 }] },
+    { type: 'node', id: 10, lat: destination(church, 180, 300).lat, lon: destination(church, 180, 300).lng, tags: { tourism: 'viewpoint', name: 'Belvedere' } },
+  ];
+  const c = candidatesFrom(elements, church, band, [sample]);
+  assert.equal(c.length, 2);
+  assert.equal(c[0].spot, 'viewpoint');
+  assert.equal(c[1].spot, 'footway');
+  near(distance(c[1], w1), 0, 2);
+});
+
+test('vantage: terrain line of sight', () => {
+  const flat = [0.1, 0.5, 0.9].map(t => ({ t, elev: 0 }));
+  assert.equal(lineOfSight(1.6, 20, flat, 500).status, 'clear');
+  const ridge = [{ t: 0.5, elev: 80 }];
+  const r = lineOfSight(1.6, 20, ridge, 500);
+  assert.equal(r.status, 'blocked');
+  assert.ok(r.margin < -50);
+});
+
+test('layers: reflections, straight leading lines and rooftops', () => {
+  const a = destination(rijeka, 45, 100);
+  const b = destination(a, 45, 120);
+  const bent = destination(a, 135, 60);
+  const items = toLayerItems([
+    { type: 'way', id: 1, tags: { highway: 'steps', name: 'Trsat stairs' }, geometry: [a, b].map(p => ({ lat: p.lat, lon: p.lng })) },
+    { type: 'way', id: 2, tags: { highway: 'steps' }, geometry: [a, bent, b].map(p => ({ lat: p.lat, lon: p.lng })) },
+    { type: 'way', id: 3, tags: { natural: 'water', water: 'pond', name: 'Lake' }, geometry: [a, b, bent, a].map(p => ({ lat: p.lat, lon: p.lng })) },
+    { type: 'node', id: 4, lat: 45.33, lon: 14.44, tags: { man_made: 'tower', 'tower:type': 'bell_tower', name: 'Bell', opening_hours: 'Mo-Su 09:00-18:00', fee: 'yes' } },
+  ], rijeka);
+  const kinds = items.map(i => i.kind).sort();
+  assert.deepEqual(kinds, ['lines', 'rooftop', 'water'], 'the bent steps are dropped');
+  const line = items.find(i => i.kind === 'lines');
+  near(line.length, 120, 1);
+  near(straightness([a, b]), 1, 1e-9);
+  assert.match(items.find(i => i.kind === 'rooftop').notes.join(' '), /entry fee/);
+});
+
+test('hidden gems: named, photogenic, few photos, no Wikipedia', () => {
+  const items = [
+    { kind: 'chapel', score: 30, tags: { name: 'Little chapel' }, ...rijeka, layers: [] },
+    { kind: 'chapel', score: 30, tags: { name: 'Famous chapel', wikidata: 'Q2' }, ...rijeka, layers: [] },
+    { kind: 'statue', score: 30, tags: { name: 'Busy statue' }, ...destination(rijeka, 0, 500), layers: [] },
+  ];
+  const photos = [destination(rijeka, 0, 500), destination(rijeka, 0, 510), destination(rijeka, 0, 520)];
+  assert.equal(markHiddenGems(items, photos), 1);
+  assert.ok(items[0].layers.includes('gem'));
+});
+
+test('ideas: long exposure idea is always kept', () => {
+  const ideas = ideasFor({ kind: 'lighthouse', name: 'Light' }, { times: sunTimes(new Date(), 45, 14) });
+  assert.ok(ideas.some(i => i.longExposure));
+  assert.ok(ideas.length <= 5);
+});
+
+test('overpass: hedges across mirrors and remembers the one that answered', async () => {
+  const { overpass, OVERPASS_MIRRORS } = await import('../js/api.js');
+  const store = {};
+  globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = (url, init) => new Promise((res, rej) => {
+    calls.push(url);
+    const i = OVERPASS_MIRRORS.indexOf(url);
+    init.signal.addEventListener('abort', () => rej(init.signal.reason));
+    if (i === 0) setTimeout(() => res(new Response('<html>banned</html>')), 5); // non-JSON
+    else if (i === 1) { /* never answers */ }
+    else setTimeout(() => res(new Response(JSON.stringify({ elements: [{ id: i }] }))), 10);
+  });
+  try {
+    const d = await overpass('unit-test-query', { stagger: 50, timeout: 1000 });
+    assert.equal(d.elements[0].id, 2);
+    assert.equal(store['photo-scout-overpass-mirror'], OVERPASS_MIRRORS[2]);
+    globalThis.fetch = () => Promise.resolve(new Response('busy', { status: 429 }));
+    await assert.rejects(overpass('unit-test-query-2', { stagger: 20 }), /429/);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.localStorage;
+  }
+});
