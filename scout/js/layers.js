@@ -3,11 +3,11 @@
 import { overpass, fetchJSON } from './api.js';
 import { distance, bearing, compass } from './geo.js';
 
-const around = (r, p) => `(around:${Math.round(r)},${p.lat.toFixed(6)},${p.lng.toFixed(6)})`;
+import { bboxHeader } from './places.js';
 
 export function layersQuery(p, radius) {
-  const a = around(radius, p);
-  return `[out:json][timeout:25];
+  const a = '';
+  return `${bboxHeader(p, radius)};
 (
   nwr${a}[natural=water][water~"^(pond|lake|reservoir|basin|canal|harbour|lagoon|reflecting_pool|oxbow|moat)$"];
   nwr${a}[natural=water][name];
@@ -117,7 +117,8 @@ export function toLayerItems(elements, origin) {
 
 export async function findLayerItems(origin, radius, { signal } = {}) {
   const data = await overpass(layersQuery(origin, Math.min(radius, 5000)), { signal });
-  return toLayerItems(data.elements, origin);
+  const r = Math.min(radius, 5000);
+  return toLayerItems(data.elements, origin).filter(x => x.distance <= r * 1.05);
 }
 
 /** Positions of geotagged Commons photos in the area, for the hidden-gem test. */

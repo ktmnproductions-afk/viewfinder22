@@ -2,11 +2,17 @@
 import { overpass } from './api.js';
 import { distance, bearing } from './geo.js';
 
-const around = (r, p) => `(around:${Math.round(r)},${p.lat.toFixed(6)},${p.lng.toFixed(6)})`;
+/** Overpass global bounding box for a circle: much faster than around() on big areas. */
+export function bboxHeader(p, radius) {
+  const dLat = radius / 111320;
+  const dLng = radius / (111320 * Math.cos(p.lat * Math.PI / 180));
+  const f = n => n.toFixed(6);
+  return `[out:json][timeout:25][bbox:${f(p.lat - dLat)},${f(p.lng - dLng)},${f(p.lat + dLat)},${f(p.lng + dLng)}]`;
+}
 
 export function subjectsQuery(p, radius) {
-  const a = around(radius, p);
-  return `[out:json][timeout:25];
+  const a = '';
+  return `${bboxHeader(p, radius)};
 (
   nwr${a}[tourism~"^(attraction|viewpoint|artwork|museum)$"];
   nwr${a}[historic~"^(castle|fort|monument|memorial|ruins|archaeological_site|church|city_gate|tower|manor|palace|building|fountain|lighthouse|bridge|aqueduct|citywalls|ship|wayside_shrine|tomb)$"];
@@ -26,8 +32,8 @@ out center tags qt 500;`;
 }
 
 export function parkingQuery(p, radius) {
-  return `[out:json][timeout:25];
-nwr${around(radius, p)}[amenity=parking];
+  return `${bboxHeader(p, radius)};
+nwr[amenity=parking];
 out center tags qt 300;`;
 }
 
@@ -147,7 +153,7 @@ export function toSubjects(elements, origin) {
 
 export async function findSubjects(origin, radius, { signal } = {}) {
   const data = await overpass(subjectsQuery(origin, radius), { signal });
-  return toSubjects(data.elements, origin);
+  return toSubjects(data.elements, origin).filter(s => s.distance <= radius * 1.05);
 }
 
 /** Free / paid / check-on-site, from OSM fee and access tags. */
@@ -196,10 +202,10 @@ export function toParking(elements, origin) {
 
 export async function findParking(origin, { signal } = {}) {
   let data = await overpass(parkingQuery(origin, 1500), { signal });
-  let list = toParking(data.elements, origin);
+  let list = toParking(data.elements, origin).filter(p => p.distance <= 1500);
   if (list.filter(p => p.fee !== 'paid').length < 3) {
     data = await overpass(parkingQuery(origin, 4000), { signal });
-    list = toParking(data.elements, origin);
+    list = toParking(data.elements, origin).filter(p => p.distance <= 4000);
   }
   return list;
 }
