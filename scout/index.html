@@ -129,6 +129,19 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+  <script>
+    // The older app at the site root registered a service worker whose scope covers this folder,
+    // and it kept serving the first copy of these files it saw. Fetch its fixed version (which
+    // leaves this folder alone) and reload once when it takes over, so the newest files load.
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (sessionStorage.getItem('scout-sw-reload')) return;
+        sessionStorage.setItem('scout-sw-reload', '1');
+        location.reload();
+      });
+      navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
+    }
+  </script>
   <script src="vendor/maplibre-gl.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
