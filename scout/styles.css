@@ -174,7 +174,6 @@ details.more summary { cursor: pointer; color: var(--lime); font-size: 12px; mar
 .mk.history { background: var(--history); } .mk.architecture { background: var(--architecture); }
 .mk.art { background: var(--art); } .mk.nature { background: var(--nature); }
 .mk.reflection { background: var(--reflection); } .mk.lines { background: var(--lines); } .mk.rooftop { background: var(--rooftop); }
-.mk { position: relative; }
 .mk .ic { display: block; }
 .mk-flag { position: absolute; top: -6px; right: -6px; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid #fff; color: var(--ink); }
 .mk-flag.gem { background: var(--gem); } .mk-flag.long { background: var(--long); }
@@ -182,7 +181,8 @@ details.more summary { cursor: pointer; color: var(--lime); font-size: 12px; mar
 .mk.free { background: var(--parking); } .mk.unknown { background: var(--check); } .mk.paid { background: var(--paid); opacity: .8; }
 .mk.camera { background: var(--camera); color: #fff; width: 30px; height: 30px; }
 .mk.selected { outline: 3px solid var(--lime); outline-offset: 2px; }
-.mk.pin { width: 30px; height: 30px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--lime); border: 3px solid var(--ink); }
+.mk.pin { width: 30px; height: 30px; border: 0; background: none; box-shadow: none; }
+.mk.pin::before { content: ''; position: absolute; inset: 0; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--lime); border: 3px solid var(--ink); }
 
 @media (max-width: 720px) {
   .panel { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-width: none; height: 52dvh; border-radius: 18px 18px 0 0; transition: height .2s; }

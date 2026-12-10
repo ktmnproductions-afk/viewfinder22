@@ -133,6 +133,20 @@ try {
   check('hidden gem found where there are no photos', gemNames.includes('Quiet statue') && !gemNames.includes('St Vitus Cathedral'), gemNames.join(', '));
   const markerCount = await page.$$eval('.mk', els => els.length);
   check('map markers drawn', markerCount >= 10, `${markerCount} markers`);
+  // Every subject pin must sit on its own coordinates, not be pushed out of place.
+  const offsets = await page.evaluate(() => {
+    const { map, state } = window.photoScout;
+    const box = map.getContainer().getBoundingClientRect();
+    return state.markers.subjects.concat(state.markers.parking).map(m => {
+      const r = m.getElement().getBoundingClientRect();
+      const p = map.project(m.getLngLat());
+      return Math.hypot(r.left + r.width / 2 - box.left - p.x, r.top + r.height / 2 - box.top - p.y);
+    });
+  });
+  const worst = Math.max(...offsets);
+  check('every subject and parking pin sits on its location', worst < 3, `worst offset ${Math.round(worst)} px over ${offsets.length} pins`);
+  const subjectPins = await page.$$eval('.mk.history, .mk.architecture, .mk.art, .mk.nature, .mk.reflection, .mk.lines, .mk.rooftop', els => els.filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.top < innerHeight && r.left >= 0 && r.left < innerWidth; }).length);
+  check('subject pins visible on screen', subjectPins >= 7, `${subjectPins} visible`);
   await page.screenshot({ path: `${shots}/1-results.png` });
 
   await page.click('#chips [data-cat=reflection]');
