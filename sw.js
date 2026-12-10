@@ -1,4 +1,4 @@
-const CACHE_NAME = "photo-scout-shell-v35";
+const CACHE_NAME = "photo-scout-shell-v36";
 const APP_SHELL = ["./", "./index.html", "./photo-scout.html", "./manifest.webmanifest", "./app-icon.svg"];
 
 self.addEventListener("install", event => {
@@ -23,6 +23,8 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   // Never intercept map tiles, geographic APIs, reference photography or image-generation services.
   if (url.origin !== self.location.origin) return;
+  // Photo Scout v2 in scout/ is a separate app that manages its own files: always go to the network.
+  if (url.pathname.includes("/scout/")) return;
 
   if (request.mode === "navigate") {
     event.respondWith(
