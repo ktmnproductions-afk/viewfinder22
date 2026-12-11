@@ -39,13 +39,24 @@ try {
   }, { m, query });
   if (parts) {
     // Compare the two ways of asking, at each area size, one request at a time.
-    for (const host of [dreselFor({ lat, lng }), 'https://overpass-api.de/api/interpreter']) {
+    for (const host of [dreselFor({ lat, lng })]) {
       for (const r of [1000, 2000, 5000, 10000]) {
         for (const strategy of ['set', 'filters']) {
           const q = areaQuery({ lat, lng }, r, { strategy });
           const res = await ask(host, q);
           let info = res.text.replace(/\s+/g, ' ').slice(0, 100);
           console.log(`${new URL(host).host} r=${r} ${strategy.padEnd(7)} HTTP ${res.status} ${String(res.ms).padStart(6)} ms  ${res.status === 200 && res.text.startsWith('{') ? '' : info}`);
+          await new Promise(r => setTimeout(r, 1500));
+        }
+      }
+      // Camera positions for a castle-sized subject and for a view of the town.
+      const { vantageQuery, distanceBand, samplePoints } = await import('../js/vantage.js');
+      for (const mode of ['subject', 'town']) {
+        const t = { lat, lng, kind: 'castle', tags: {} };
+        const band = distanceBand(t, mode);
+        for (const strategy of ['set', 'filters']) {
+          const res = await ask(host, vantageQuery(t, band, samplePoints(t, band), { strategy }));
+          console.log(`${new URL(host).host} vantage ${mode} far=${Math.round(band.far)} ${strategy.padEnd(7)} HTTP ${res.status} ${String(res.ms).padStart(6)} ms  ${res.status === 200 && res.text.startsWith('{') ? '' : res.text.replace(/\s+/g, ' ').slice(0, 100)}`);
           await new Promise(r => setTimeout(r, 1500));
         }
       }

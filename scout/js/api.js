@@ -5,10 +5,14 @@
 // overpass.kumi.systems is the same server as private.coffee, and overpass.osm.jp
 // and maps.mail.ru no longer answer, so they are gone from the list.
 // dresel.systems runs one server per continent; the one for the pin is used.
+// Order from browser timings in CI (Dec 2026, Kastav 2 km): dresel.systems 3–8 s;
+// overpass-api.de mostly "at capacity" (502) or 27–39 s; private.coffee and
+// VK Maps returning errors. Broken servers are rested automatically, so they
+// stay in the list for when they recover.
 export const OVERPASS_MIRRORS = [
-  'https://overpass.private.coffee/api/interpreter',
   'https://ovp.dresel.systems/api/interpreter',
   'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
   'https://maps.vk.com/osm/tools/overpass/api/interpreter',
 ];
 
@@ -111,7 +115,8 @@ function refusal(err) {
   const m = String(err?.message || err);
   if (/banned/i.test(m)) return 6 * 3600 * 1000;
   if (/HTTP (429|406|403)|rate.?limit|too many/i.test(m)) return 60 * 1000;
-  if (/HTTP 5\d\d|non-JSON|fetch|network/i.test(m)) return 30 * 1000;
+  if (/runtime error|No such file/i.test(m)) return 15 * 60 * 1000; // the server's database is broken
+  if (/HTTP 5\d\d|capacity|non-JSON|fetch|network/i.test(m)) return 2 * 60 * 1000;
   return 0;
 }
 
@@ -149,7 +154,7 @@ const inflight = new Map();
  * good answer wins and the other request is cancelled. `onSlow` is called once
  * when the first server is slow, so the page can say it is still working.
  */
-export async function overpass(query, { signal, timeout = 25000, stagger = 4000, near = null, onSlow = null, maxParallel = 2 } = {}) {
+export async function overpass(query, { signal, timeout = 30000, stagger = 7000, near = null, onSlow = null, maxParallel = 2 } = {}) {
   if (cache.has(query)) return cache.get(query);
   const stored = await readStored(query);
   if (stored) { cache.set(query, stored); return stored; }
