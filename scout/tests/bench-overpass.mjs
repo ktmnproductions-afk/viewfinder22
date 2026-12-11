@@ -38,14 +38,17 @@ try {
     } catch (e) { return { status: 0, ms: Math.round(performance.now() - t), text: String(e.message || e) }; }
   }, { m, query });
   if (parts) {
-    // Time each filter on its own (count only), to find the expensive ones.
-    const m = dreselFor({ lat, lng });
-    const b = `(${bboxOf(snapPoint({ lat, lng }), radius + 200)})`;
-    const one = [...SUBJECT_FILTERS, ...LAYER_FILTERS, 'nwr[amenity=parking]', 'nwr', 'node', 'way'];
-    for (const f of one) {
-      const r = await ask(m, `[out:json][timeout:60];${f}${b};out count;`);
-      const n = (r.text.match(/"total": ?(\d+)/) || [])[1];
-      console.log(`${String(r.ms).padStart(6)} ms  ${f}  -> ${n ?? r.text.replace(/\s+/g, ' ').slice(0, 120)}`);
+    // Compare the two ways of asking, at each area size, one request at a time.
+    for (const host of [dreselFor({ lat, lng }), 'https://overpass-api.de/api/interpreter']) {
+      for (const r of [1000, 2000, 5000, 10000]) {
+        for (const strategy of ['set', 'filters']) {
+          const q = areaQuery({ lat, lng }, r, { strategy });
+          const res = await ask(host, q);
+          let info = res.text.replace(/\s+/g, ' ').slice(0, 100);
+          console.log(`${new URL(host).host} r=${r} ${strategy.padEnd(7)} HTTP ${res.status} ${String(res.ms).padStart(6)} ms  ${res.status === 200 && res.text.startsWith('{') ? '' : info}`);
+          await new Promise(r => setTimeout(r, 1500));
+        }
+      }
     }
   }
   for (const m of mirrors) {

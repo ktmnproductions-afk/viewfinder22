@@ -24,25 +24,45 @@ export function snapPoint(p) {
 
 const MARK = 'photoscout';
 
-export function areaQuery(p, radius) {
+// Up to this radius the server first reads everything in the area once and then
+// picks from that in memory. Measured Dec 2026: Kastav at 2 km took 5–28 s with a
+// filter per kind of thing (each reads the area's ways again), and ~3–4 s this way.
+export const SET_MAX_RADIUS = 3000;
+
+// "a.n" filters a set already in memory; "(s,w,n,e)" searches the database.
+const from = (filter, src) => src.startsWith('(') ? filter + src : filter.replace(/^(nwr|node|way|rel)/, `$1.${src}`);
+
+export function areaQuery(p, radius, { strategy = radius <= SET_MAX_RADIUS ? 'set' : 'filters' } = {}) {
   const c = snapPoint(p);
   const s = `(${bboxOf(c, radius + SNAP_MARGIN)})`;
-  const l = `(${bboxOf(c, Math.min(radius, LAYER_MAX_RADIUS) + SNAP_MARGIN)})`;
-  const k = `(${bboxOf(c, PARKING_RADIUS + SNAP_MARGIN)})`;
+  const lr = Math.min(radius, LAYER_MAX_RADIUS) + SNAP_MARGIN;
+  const kr = PARKING_RADIUS + SNAP_MARGIN;
+  const l = `(${bboxOf(c, lr)})`;
+  const k = `(${bboxOf(c, kr)})`;
+  let head = '', S = s, L = l, K = k;
+  if (strategy === 'set') {
+    // One read of the area that covers all three parts.
+    const outer = Math.max(radius, PARKING_RADIUS) + SNAP_MARGIN;
+    head = `nwr(${bboxOf(c, outer)})->.a;\n`;
+    S = 'a';
+    L = lr >= outer ? 'a' : `a${l}`;
+    K = kr >= outer ? 'a' : `a${k}`;
+  }
+  const pick = (f, src) => src.startsWith('a(') ? from(f, 'a') + src.slice(1) : from(f, src);
   return `[out:json][timeout:25];
-(
-  ${SUBJECT_FILTERS.map(f => f + s).join(';\n  ')};
+${head}(
+  ${SUBJECT_FILTERS.map(f => pick(f, S)).join(';\n  ')};
 );
 out center tags qt 500;
 make ${MARK} part="layers";
 out;
 (
-  ${LAYER_FILTERS.map(f => f + l).join(';\n  ')};
+  ${LAYER_FILTERS.map(f => pick(f, L)).join(';\n  ')};
 );
 out geom qt 600;
 make ${MARK} part="parking";
 out;
-nwr[amenity=parking]${k};
+${pick('nwr[amenity=parking]', K)};
 out center tags qt 300;`;
 }
 
