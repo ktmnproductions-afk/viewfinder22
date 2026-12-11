@@ -68,6 +68,7 @@ try {
   await page.waitForSelector('#mysticBody [data-mystic], #mysticBody .error, #mysticBody .empty', { timeout: 120000 });
   const mystic = await page.$$eval('#mysticBody [data-mystic] .title', els => els.map(e => e.textContent));
   const lines = await page.$$eval('#mysticBody .line-item .title', els => els.map(e => e.textContent));
+  if (!mystic.length) console.log(`Energy & myth panel shows: ${(await page.textContent('#mysticBody')).replace(/\s+/g, ' ').slice(0, 400)}`);
   log(mystic.length > 0, `${mystic.length} energy & myth places: ${mystic.slice(0, 8).join(', ')}; lines: ${lines.join(' | ')}`);
   await page.screenshot({ path: `${shots}/live-3-energy-myth.png` });
   log(errors.length === 0, `script errors: ${errors.join(' | ') || 'none'}`);

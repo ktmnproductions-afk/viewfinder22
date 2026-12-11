@@ -59,7 +59,7 @@ export function mysticQuery(p, radius) {
     `nwr[natural=tree][name]${b}`,
     `nwr[natural~"^(cave_entrance|arch|stone|rock|sinkhole)$"][name]${b}`,
     `node[name~"${FOLKLORE_NAMES}",i][!highway][!shop][!amenity][!office][!craft][!public_transport][!railway]${b}`,
-    `nwr[name~"${ENERGY_NAMES}",i][!shop][!office][!craft][!power][!highway]${b}`,
+    `node[name~"${ENERGY_NAMES}",i][!shop][!office][!craft][!power][!highway]${b}`,
     // Watkins' "markers" for alignments: hilltops, castles and old churches.
     // They are used for the lines only, not shown as pins.
     `node[natural=peak][name]${b}`,
