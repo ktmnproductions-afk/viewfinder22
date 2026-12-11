@@ -52,7 +52,7 @@ jobs:
       - name: Overpass servers from a browser (Kastav, 2 km)
         env:
           CHROME_PATH: /usr/bin/google-chrome
-        run: node scout/tests/bench-overpass.mjs 45.37302 14.34902 2000
+        run: node scout/tests/bench-overpass.mjs 45.37302 14.34902 2000 --parts
       - name: Rijeka
         env:
           CHROME_PATH: /usr/bin/google-chrome
