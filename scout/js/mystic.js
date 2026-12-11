@@ -46,6 +46,15 @@ const ENERGY_NAMES = 'kraftort|kraftplatz|vortex|chakra|ley.?line|synchronic|ene
 
 /** The layer's Overpass request: one request, only when the user asks. */
 export function mysticQuery(p, radius) {
+  return `[out:json][timeout:40];
+(
+  ${mysticFilters(p, radius).join(';\n  ')};
+);
+out center tags qt 900;`;
+}
+
+/** The layer's filters, each with the area's bbox. */
+export function mysticFilters(p, radius) {
   const c = snapPoint(p);
   const b = `(${bboxOf(c, mysticRadius(radius) + 200)})`;
   const f = [
@@ -68,11 +77,7 @@ export function mysticQuery(p, radius) {
     `nwr[amenity=place_of_worship][historic]${b}`,
     `nwr[amenity=place_of_worship][heritage]${b}`,
   ];
-  return `[out:json][timeout:40];
-(
-  ${f.join(';\n  ')};
-);
-out center tags qt 900;`;
+  return f;
 }
 
 const pos = el => Number.isFinite(el.lat) ? { lat: el.lat, lng: el.lon } : el.center ? { lat: el.center.lat, lng: el.center.lon } : null;
