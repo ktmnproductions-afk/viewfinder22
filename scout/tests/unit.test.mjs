@@ -224,3 +224,36 @@ test('overpass: picks the continent server, rests refusing servers, asks at most
     delete globalThis.localStorage;
   }
 });
+
+test('overpass: callers asking the same thing share one request; it stops only when all give up', async () => {
+  const { overpass } = await import('../js/api.js');
+  const store = {};
+  globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  const realFetch = globalThis.fetch;
+  let calls = 0, aborted = 0;
+  globalThis.fetch = (url, init) => new Promise((res, rej) => {
+    calls++;
+    init.signal.addEventListener('abort', () => { aborted++; rej(init.signal.reason); });
+    setTimeout(() => res(new Response(JSON.stringify({ elements: [{ id: 1 }] }))), 40);
+  });
+  try {
+    const prefetch = overpass('unit-shared');
+    const a = new AbortController();
+    const joined = overpass('unit-shared', { signal: a.signal });
+    const [x, y] = await Promise.all([prefetch, joined]);
+    assert.equal(calls, 1);
+    assert.equal(x, y);
+    // One caller giving up leaves the request running for the other.
+    calls = 0;
+    const b = new AbortController();
+    const keep = overpass('unit-shared-2', { signal: new AbortController().signal });
+    const quit = overpass('unit-shared-2', { signal: b.signal });
+    b.abort(new Error('moved'));
+    await assert.rejects(quit, /moved/);
+    assert.equal((await keep).elements[0].id, 1);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.localStorage;
+  }
+});

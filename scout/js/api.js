@@ -154,18 +154,46 @@ const inflight = new Map();
  * good answer wins and the other request is cancelled. `onSlow` is called once
  * when the first server is slow, so the page can say it is still working.
  */
-export async function overpass(query, { signal, timeout = 30000, stagger = 7000, near = null, onSlow = null, maxParallel = 2 } = {}) {
-  if (cache.has(query)) return cache.get(query);
-  const stored = await readStored(query);
-  if (stored) { cache.set(query, stored); return stored; }
-  // The same question asked twice at once (a double click, two panels) shares one request.
-  if (inflight.has(query) && !signal) return inflight.get(query);
+export function overpass(query, { signal, ...opts } = {}) {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (cache.has(query)) return Promise.resolve(cache.get(query));
+  // Callers asking the same question at once (an early prefetch, a double click)
+  // share one request. It is cancelled only when every caller has given up.
+  let job = inflight.get(query);
+  if (!job) {
+    const ctrl = new AbortController();
+    job = { ctrl, users: 0, slow: [] };
+    job.promise = (async () => {
+      try {
+        const stored = await readStored(query);
+        if (stored) { cache.set(query, stored); return stored; }
+        return await askServers(query, ctrl, { ...opts, onSlow: () => job.slow.forEach(f => { try { f(); } catch { /* UI only */ } }) });
+      } finally {
+        inflight.delete(query);
+        ctrl.abort(new Error('done'));
+      }
+    })();
+    inflight.set(query, job);
+  }
+  job.users++;
+  if (opts.onSlow) job.slow.push(opts.onSlow);
+  if (!signal) return job.promise;
+  return new Promise((resolve, reject) => {
+    const leave = () => {
+      reject(signal.reason);
+      if (--job.users <= 0) job.ctrl.abort(signal.reason);
+    };
+    signal.addEventListener('abort', leave, { once: true });
+    job.promise.then(v => { signal.removeEventListener('abort', leave); resolve(v); },
+      e => { signal.removeEventListener('abort', leave); reject(e); });
+  });
+}
+
+function askServers(query, ctrl, { timeout = 30000, stagger = 7000, near = null, onSlow = null, maxParallel = 2 } = {}) {
+  if (ctrl.signal.aborted) return Promise.reject(ctrl.signal.reason);
   const order = mirrorOrder(near);
-  const ctrl = new AbortController();
-  const stop = () => ctrl.abort(signal.reason);
-  signal?.addEventListener('abort', stop, { once: true });
   const errors = [];
-  const run = new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     let next = 0, running = 0, done = false, timer = null, slowSaid = false;
     const finish = () => { done = true; clearTimeout(timer); };
     const launch = () => {
@@ -184,7 +212,7 @@ export async function overpass(query, { signal, timeout = 30000, stagger = 7000,
       }, err => {
         running--;
         if (done) return;
-        if (signal?.aborted) { finish(); reject(err); return; }
+        if (ctrl.signal.aborted) { finish(); reject(err); return; }
         const rest = refusal(err);
         if (rest) coolDown(mirror, rest);
         errors.push(String(err?.message || err));
@@ -198,14 +226,6 @@ export async function overpass(query, { signal, timeout = 30000, stagger = 7000,
     };
     launch();
   });
-  if (!signal) inflight.set(query, run);
-  try {
-    return await run;
-  } finally {
-    inflight.delete(query);
-    ctrl.abort(new Error('done'));
-    signal?.removeEventListener('abort', stop);
-  }
 }
 
 /** Place search (Photon, a free OSM geocoder that allows browser use). */

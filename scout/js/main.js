@@ -763,4 +763,9 @@ $('sheetHandle').addEventListener('click', () => {
 
 $('legend').innerHTML = LAYERS.filter(l => l.id !== 'all').map(l => `<span class="legend-item"><span class="mk-dot ${l.id}">${icon(l.id, 11)}</span>${esc(l.label)}</span>`).join('') + `<span class="legend-item"><span class="mk-dot free">${icon('parking', 11)}</span>Parking</span><span class="legend-item"><span class="mk-dot camera">${icon('camera', 11)}</span>Camera position</span>`;
 renderSavedCount();
-if (hash.lat != null) map.once('load', () => setPin({ lat: hash.lat, lng: hash.lng }, { zoom: false }));
+if (hash.lat != null) {
+  // Ask for the area's data straight away, while the map is still loading;
+  // the pin then picks up the same request instead of starting its own.
+  scanArea({ lat: hash.lat, lng: hash.lng }, +$('radius').value).catch(() => {});
+  map.once('load', () => setPin({ lat: hash.lat, lng: hash.lng }, { zoom: false }));
+}
