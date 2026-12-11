@@ -57,22 +57,29 @@ out center tags qt 900;`;
 export function mysticFilters(p, radius) {
   const c = snapPoint(p);
   const b = `(${bboxOf(c, mysticRadius(radius) + 200)})`;
+  // Each filter starts from an indexed tag, so the server never runs a name
+  // regex over every element in the area (that took over 15 s at Rijeka and
+  // the fastest public server gives up at 15 s).
   const f = [
     `nwr[historic=archaeological_site]${b}`,
     `nwr[historic~"^(menhir|standing_stone|stone|megalith|tomb|tumulus|wayside_shrine|holy_well|sacred_site|petroglyph|rune_stone|stone_circle|labyrinth)$"]${b}`,
-    `nwr[place_of_worship~"^(holy_well|shrine|sacred_site|grove|cave|lourdes_grotto)$"]${b}`,
-    `nwr[natural=spring][religion]${b}`,
-    `nwr[natural=spring][name~"(^| )(sv\\\\.?|sveti|sveta|sveto|holy|saint|st\\\\.?|santa|san|heilig|svet)( |$)",i]${b}`,
+    `nwr[amenity=place_of_worship][place_of_worship]${b}`,
     `nwr[amenity=place_of_worship][religion~"^(pagan|ethnic|spiritualist|druidism|shinto|wicca|unitarian_universalist|animism)$"]${b}`,
-    `nwr[pilgrimage=yes]${b}`,
-    `nwr[natural=tree][denotation~"^(natural_monument|landmark)$"]${b}`,
-    `nwr[natural=tree][name]${b}`,
-    `nwr[natural~"^(cave_entrance|arch|stone|rock|sinkhole)$"][name]${b}`,
-    `node[name~"${FOLKLORE_NAMES}",i][!highway][!shop][!amenity][!office][!craft][!public_transport][!railway]${b}`,
-    `node[name~"${ENERGY_NAMES}",i][!shop][!office][!craft][!power][!highway][!industrial]${b}`,
-    // Watkins' "markers" for alignments: hilltops, castles and old churches.
-    // They are used for the lines only, not shown as pins.
+    `nwr[amenity=place_of_worship][pilgrimage]${b}`,
+    `node[natural=spring][religion]${b}`,
+    `node[natural=spring][name]${b}`,
+    `node[natural=tree][name]${b}`,
+    `node[natural=tree][denotation=natural_monument]${b}`,
+    `node[natural=cave_entrance][name]${b}`,
+    `nwr[natural=arch]${b}`,
+    `node[natural=stone][name]${b}`,
+    `node[natural=sinkhole][name]${b}`,
     `node[natural=peak][name]${b}`,
+    `node[place~"^(locality|hamlet|isolated_dwelling)$"][name~"${FOLKLORE_NAMES}",i]${b}`,
+    `nwr[tourism][name~"${FOLKLORE_NAMES}|${ENERGY_NAMES}",i]${b}`,
+    `nwr[leisure=park][name~"${ENERGY_NAMES}",i]${b}`,
+    // Watkins' "markers" for alignments: hilltops (above), castles and old churches.
+    // They are used for the lines only, not shown as pins.
     `nwr[historic~"^(castle|ruins|fort|church|chapel|monastery)$"]${b}`,
     `nwr[amenity=place_of_worship][historic]${b}`,
     `nwr[amenity=place_of_worship][heritage]${b}`,
