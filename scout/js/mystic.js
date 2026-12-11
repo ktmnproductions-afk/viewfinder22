@@ -41,7 +41,8 @@ export const CLAIM_LABEL = { traditional: 'Traditional', claimed: 'Claimed', com
 // Old Slavic gods (the Perun–Veles–Mokoš "sacred landscape" studied by Belaj and
 // Pleterski), fairies, witches and devils in place names across Europe.
 export const FOLKLORE_NAMES = 'Perun|Veles|Volos|Mokoš|Mokos|Svetovid|Svantevit|Triglav|Jarilo|Vilin|Vilenj|Vilinsk|Vile |Vještic|Vjestic|Coprnic|Štrig|Strigon|Hexen|Teufel|Vrag|Vražj|Đavol|Hudič|Fairy|Fairies|Witch|Devil|Druid|Strega|Streghe|Diavol|Zmaj|Dragon';
-const ENERGY_NAMES = 'energ|vortex|ley line|kraftort|kraftplatz|chakra|synchron';
+// Only names that clearly mean an energy place ("Energie" alone is usually a company).
+const ENERGY_NAMES = 'kraftort|kraftplatz|vortex|chakra|ley.?line|synchronic|energy (point|spot|place|centre|center|field)|energetsk[a-z]* (točk|tock|mjest|polj|centar)|energijsk[a-z]* (točk|tock|mjest|polj)|(luogo|punto) energetico|lieu énergétique|punkt energetyczny';
 
 /** The layer's Overpass request: one request, only when the user asks. */
 export function mysticQuery(p, radius) {
@@ -59,14 +60,15 @@ export function mysticQuery(p, radius) {
     `nwr[natural=tree][name]${b}`,
     `nwr[natural~"^(cave_entrance|arch|stone|rock|sinkhole)$"][name]${b}`,
     `node[name~"${FOLKLORE_NAMES}",i][!highway][!shop][!amenity][!office][!craft][!public_transport][!railway]${b}`,
-    `node[name~"${ENERGY_NAMES}",i][!shop][!office][!craft][!power][!highway]${b}`,
+    `node[name~"${ENERGY_NAMES}",i][!shop][!office][!craft][!power][!highway][!industrial]${b}`,
     // Watkins' "markers" for alignments: hilltops, castles and old churches.
     // They are used for the lines only, not shown as pins.
     `node[natural=peak][name]${b}`,
     `nwr[historic~"^(castle|ruins|fort|church|chapel|monastery)$"]${b}`,
-    `nwr[amenity=place_of_worship][~"^(historic|heritage)$"~"."]${b}`,
+    `nwr[amenity=place_of_worship][historic]${b}`,
+    `nwr[amenity=place_of_worship][heritage]${b}`,
   ];
-  return `[out:json][timeout:25];
+  return `[out:json][timeout:40];
 (
   ${f.join(';\n  ')};
 );
@@ -83,7 +85,7 @@ const MEGALITH_TYPE = { menhir: 'Menhir (standing stone)', dolmen: 'Dolmen', sto
 export function classifyMystic(t) {
   const site = t.archaeological_site || t.site_type || '';
   const name = t.name || '';
-  if (ENERGY_RE.test(name) && !t.highway) return { kind: 'energy', label: 'Claimed energy place', why: 'Named as an energy place by the people who mapped it.' };
+  if (ENERGY_RE.test(name) && !t.highway && !t.shop && !t.office && !t.craft) return { kind: 'energy', label: 'Claimed energy place', why: 'Named as an energy place by the people who mapped it.' };
   if (site === 'megalith' || t.megalith_type || /^(menhir|standing_stone|megalith|stone_circle)$/.test(t.historic)) {
     return { kind: 'megalith', label: MEGALITH_TYPE[t.megalith_type] || (t.historic === 'stone_circle' ? 'Stone circle' : t.historic === 'menhir' ? 'Menhir (standing stone)' : 'Megalith'), why: 'Prehistoric stones. Dowsers and ley hunters often call megaliths energy places; archaeology sees tombs, markers and ritual sites.' };
   }
@@ -457,7 +459,8 @@ export function synchronicCandidates(places, origin, radius, { tolerance = 150, 
 export async function loadMystic(origin, radius, { signal, onSlow } = {}) {
   const r = mysticRadius(radius);
   const wd = wikidataSacred(origin, r, { signal }).catch(() => null);
-  const data = await overpass(mysticQuery(origin, r), { signal, onSlow, near: origin });
+  // Asked for on purpose, so it may take longer than the pin scan's 30 s.
+  const data = await overpass(mysticQuery(origin, r), { signal, onSlow, near: origin, timeout: 50000, stagger: 12000 });
   const { places: osm, markers } = toMysticPlaces(data.elements, origin);
   const wdPlaces = await wd;
   const places = mergePlaces(osm.filter(p => p.distance <= r * 1.05), wdPlaces || []).filter(p => p.distance <= r * 1.05);

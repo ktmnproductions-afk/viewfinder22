@@ -270,6 +270,8 @@ test('mystic: classification says what each place is', () => {
   assert.equal(classifyMystic({ natural: 'peak', name: 'Perun' }).label, 'Named after Perun');
   assert.equal(classifyMystic({ natural: 'cave_entrance', name: 'Pećina' }).kind, 'curiosity');
   assert.equal(classifyMystic({ tourism: 'attraction', name: 'Energy point' }).kind, 'energy');
+  assert.equal(classifyMystic({ tourism: 'attraction', name: 'Kraftort am See' }).kind, 'energy');
+  assert.equal(classifyMystic({ name: 'Azzalini Energie' }), null);
   assert.equal(classifyMystic({ historic: 'archaeological_site', archaeological_site: 'fortification' }).label, 'Hillfort');
   const { places, markers } = toMysticPlaces([
     { type: 'node', id: 1, lat: 45.33, lon: 14.44, tags: { historic: 'wayside_shrine' } },
