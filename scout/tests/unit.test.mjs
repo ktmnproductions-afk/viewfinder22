@@ -175,3 +175,52 @@ test('overpass: hedges across mirrors and remembers the one that answered', asyn
     delete globalThis.localStorage;
   }
 });
+
+test('scan: one request holds subjects, layers and parking, split by markers', async () => {
+  const { areaQuery, splitParts, snapPoint } = await import('../js/scan.js');
+  const q = areaQuery({ lat: 45.37302, lng: 14.34902 }, 2000);
+  assert.equal((q.match(/make photoscout/g) || []).length, 2);
+  assert.ok(q.includes('amenity=parking') && q.includes('tower:type') && q.includes('historic~'));
+  assert.ok(!q.includes('[bbox:'), 'each part carries its own bounding box');
+  // Nearby pins share one query (and so one cached reply).
+  assert.equal(areaQuery({ lat: 45.37302, lng: 14.34902 }, 2000), areaQuery({ lat: 45.3734, lng: 14.3494 }, 2000));
+  assert.deepEqual(snapPoint({ lat: 45.37302, lng: 14.34902 }), { lat: 45.374, lng: 14.35 });
+  const parts = splitParts([
+    { type: 'node', id: 1 }, { type: 'photoscout', id: 1, tags: { part: 'layers' } },
+    { type: 'way', id: 2 }, { type: 'photoscout', id: 2, tags: { part: 'parking' } }, { type: 'node', id: 3 },
+  ]);
+  assert.deepEqual([parts.subjects.length, parts.layers.length, parts.parking.length, parts.complete], [1, 1, 1, true]);
+  assert.equal(splitParts([{ type: 'node', id: 1 }]).complete, false);
+});
+
+test('overpass: picks the continent server, rests refusing servers, asks at most two at once', async () => {
+  const { overpass, mirrorOrder, dreselFor, OVERPASS_MIRRORS } = await import('../js/api.js');
+  assert.match(dreselFor({ lat: 45.37, lng: 14.35 }), /\/api\/interpreter$/);
+  assert.match(dreselFor({ lat: 40.7, lng: -74 }), /api-na/);
+  assert.match(dreselFor({ lat: 35.7, lng: 139.7 }), /api-as/);
+  assert.match(dreselFor({ lat: -33.9, lng: 151.2 }), /api-oc/);
+  assert.match(dreselFor({ lat: -1.3, lng: 36.8 }), /api-af/);
+  const store = {};
+  globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+  const realFetch = globalThis.fetch;
+  let open = 0, peak = 0;
+  const first = mirrorOrder()[0];
+  globalThis.fetch = (url, init) => new Promise((res, rej) => {
+    open++; peak = Math.max(peak, open);
+    const end = f => { open--; f(); };
+    init.signal.addEventListener('abort', () => end(() => rej(init.signal.reason)));
+    if (url === first) setTimeout(() => end(() => res(new Response('busy', { status: 429 }))), 5);
+    else setTimeout(() => end(() => res(new Response(JSON.stringify({ elements: [{ id: 7 }] })))), 60);
+  });
+  try {
+    const d = await overpass('unit-test-query-3', { stagger: 10, timeout: 1000 });
+    assert.equal(d.elements[0].id, 7);
+    assert.ok(peak <= 2, `asked ${peak} servers at once`);
+    assert.notEqual(mirrorOrder()[0], first, 'the server that refused is asked last for a while');
+    assert.equal(mirrorOrder().at(-1), first);
+    assert.equal(OVERPASS_MIRRORS.length, 4);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.localStorage;
+  }
+});

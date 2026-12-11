@@ -166,7 +166,7 @@ export function lightPlan(target, spot, date) {
 export async function findVantages(target, { mode = 'subject', date = null, signal, max = 6 } = {}) {
   const band = distanceBand(target, mode);
   const samples = samplePoints(target, band);
-  const data = await overpass(vantageQuery(target, band, samples), { signal, timeout: 35000 });
+  const data = await overpass(vantageQuery(target, band, samples), { signal, near: target });
   let spots = candidatesFrom(data.elements, target, band, samples);
   spots = spots.slice(0, 40);
 

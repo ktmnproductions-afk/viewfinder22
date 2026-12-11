@@ -1,13 +1,28 @@
 // Network access to the free open-data services Photo Scout uses.
 // Every call has a deadline, and Overpass falls back across public mirrors.
 
+// Public Overpass servers that answer browsers (checked Dec 2026). The old
+// overpass.kumi.systems is the same server as private.coffee, and overpass.osm.jp
+// and maps.mail.ru no longer answer, so they are gone from the list.
+// dresel.systems runs one server per continent; the one for the pin is used.
 export const OVERPASS_MIRRORS = [
-  'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-  'https://overpass.osm.jp/api/interpreter',
+  'https://ovp.dresel.systems/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
+  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
 ];
+
+/** The dresel.systems server for the continent a point is on. */
+export function dreselFor(p) {
+  if (!p) return 'https://ovp.dresel.systems/api/interpreter';
+  const { lat, lng } = p;
+  let r = '';
+  if (lng < -30) r = lat > 24 ? 'api-na' : lat > 7 ? 'api-ca' : 'api-sa';
+  else if (lng < 60 && lat < 35 && !(lng > 34 && lat > 12)) r = 'api-af';
+  else if (lng >= 110 && lat < -8 || lng >= 160) r = 'api-oc';
+  else if (lng >= 45 || lng > 26 && lat < 42 && lat > 12) r = 'api-as';
+  return `https://ovp.dresel.systems/${r || 'api'}/interpreter`;
+}
 
 const cache = new Map();
 
@@ -35,27 +50,79 @@ export async function fetchJSON(url, { timeout = 15000, init = {}, signal } = {}
 }
 
 const MIRROR_KEY = 'photo-scout-overpass-mirror';
+const COOL_KEY = 'photo-scout-overpass-cooldown';
+const CACHE_NAME = 'photo-scout-overpass-v1';
+const CACHE_TTL = 3 * 24 * 3600 * 1000;
+const CACHE_MAX = 60;
 
-// Session cache: revisiting a place during a session doesn't ask the servers again.
-function sessionKey(query) {
-  let h = 0;
-  for (let i = 0; i < query.length; i++) h = (h * 31 + query.charCodeAt(i)) | 0;
-  return `ps-ov-${h}`;
+function hash(str) {
+  let a = 0x811c9dc5, b = 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    a = Math.imul(a ^ c, 16777619);
+    b = (b * 31 + c) | 0;
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
-function readSession(query) {
+
+// Replies are kept for a few days on the device (Cache Storage), so opening a
+// place again, or a pin nearby, is instant and costs the servers nothing.
+function cacheKey(query) {
+  const base = globalThis.location?.origin && globalThis.location.origin !== 'null' ? globalThis.location.origin : 'https://photo-scout.invalid';
+  return `${base}/__photo-scout-overpass/${hash(query)}`;
+}
+async function readStored(query) {
   try {
-    const v = JSON.parse(sessionStorage.getItem(sessionKey(query)) || 'null');
-    return v && v.q === query ? v.d : null;
+    if (!globalThis.caches) return null;
+    const c = await caches.open(CACHE_NAME);
+    const res = await c.match(cacheKey(query));
+    if (!res) return null;
+    const v = await res.json();
+    if (v.q !== query || Date.now() - v.t > CACHE_TTL) { c.delete(cacheKey(query)); return null; }
+    return v.d;
   } catch { return null; }
 }
-function writeSession(query, data) {
-  try { sessionStorage.setItem(sessionKey(query), JSON.stringify({ q: query, d: data })); } catch { /* full or blocked */ }
+async function writeStored(query, data) {
+  try {
+    if (!globalThis.caches) return;
+    const c = await caches.open(CACHE_NAME);
+    await c.put(cacheKey(query), new Response(JSON.stringify({ q: query, t: Date.now(), d: data }), { headers: { 'Content-Type': 'application/json' } }));
+    const keys = await c.keys();
+    for (const k of keys.slice(0, Math.max(0, keys.length - CACHE_MAX))) await c.delete(k);
+  } catch { /* storage full or blocked */ }
 }
 
-function mirrorOrder() {
-  let best = null;
-  try { best = localStorage.getItem(MIRROR_KEY); } catch { /* no storage */ }
-  return best && OVERPASS_MIRRORS.includes(best) ? [best, ...OVERPASS_MIRRORS.filter(m => m !== best)] : OVERPASS_MIRRORS.slice();
+function readJSON(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; }
+}
+function writeJSON(key, v) {
+  try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* no storage */ }
+}
+
+// A server that refused us (busy, rate limit, ban) is rested before it is asked
+// again. The main server bans visitors that keep retrying after a refusal, so
+// this also keeps Photo Scout's visitors in its good books.
+function coolDown(mirror, ms) {
+  const c = readJSON(COOL_KEY, {});
+  c[mirror] = Date.now() + ms;
+  writeJSON(COOL_KEY, c);
+}
+function refusal(err) {
+  const m = String(err?.message || err);
+  if (/banned/i.test(m)) return 6 * 3600 * 1000;
+  if (/HTTP (429|406|403)|rate.?limit|too many/i.test(m)) return 60 * 1000;
+  if (/HTTP 5\d\d|non-JSON|fetch|network/i.test(m)) return 30 * 1000;
+  return 0;
+}
+
+/** Servers to ask, best first: last one that answered, then the list order, rested ones last. */
+export function mirrorOrder(near) {
+  const list = OVERPASS_MIRRORS.map(m => m.includes('dresel.systems') ? dreselFor(near) : m);
+  const best = (() => { try { return localStorage.getItem(MIRROR_KEY); } catch { return null; } })();
+  const cool = readJSON(COOL_KEY, {});
+  const now = Date.now();
+  const rank = m => (cool[m] > now ? 100 + (cool[m] - now) / 1e9 : 0) + (m === best ? -1 : 0);
+  return list.map((m, i) => ({ m, r: rank(m) + i / 100 })).sort((a, b) => a.r - b.r).map(x => x.m);
 }
 
 async function askMirror(mirror, query, signal, timeout) {
@@ -69,54 +136,68 @@ async function askMirror(mirror, query, signal, timeout) {
     },
   });
   if (!data || !Array.isArray(data.elements)) throw new Error(`${new URL(mirror).host}: ${data?.error || 'unexpected reply'}`);
-  if (data.remark && /runtime error|timed out/i.test(data.remark) && !data.elements.length) throw new Error(`${new URL(mirror).host}: ${data.remark}`);
+  if (data.remark && /runtime error|timed out|out of memory/i.test(data.remark)) throw new Error(`${new URL(mirror).host}: ${data.remark}`);
   return data;
 }
 
+const inflight = new Map();
+
 /**
- * Run an Overpass QL query. Public mirrors come and go, so the request is
- * "hedged": the mirror that answered last time goes first, and if it hasn't
- * answered after a few seconds (or fails) the next one starts too. The first
- * good answer wins and the others are cancelled. Results are cached per query.
+ * Run an Overpass QL query. Replies are cached in memory and on the device.
+ * Otherwise at most two servers are asked at a time: the best one first, and a
+ * second one only if the first is slow (after `stagger` ms) or fails. The first
+ * good answer wins and the other request is cancelled. `onSlow` is called once
+ * when the first server is slow, so the page can say it is still working.
  */
-export async function overpass(query, { signal, timeout = 30000, stagger = 3000 } = {}) {
+export async function overpass(query, { signal, timeout = 25000, stagger = 4000, near = null, onSlow = null, maxParallel = 2 } = {}) {
   if (cache.has(query)) return cache.get(query);
-  const stored = readSession(query);
+  const stored = await readStored(query);
   if (stored) { cache.set(query, stored); return stored; }
-  const order = mirrorOrder();
+  // The same question asked twice at once (a double click, two panels) shares one request.
+  if (inflight.has(query) && !signal) return inflight.get(query);
+  const order = mirrorOrder(near);
   const ctrl = new AbortController();
   const stop = () => ctrl.abort(signal.reason);
   signal?.addEventListener('abort', stop, { once: true });
   const errors = [];
+  const run = new Promise((resolve, reject) => {
+    let next = 0, running = 0, done = false, timer = null, slowSaid = false;
+    const finish = () => { done = true; clearTimeout(timer); };
+    const launch = () => {
+      clearTimeout(timer);
+      if (done || next >= order.length || running >= maxParallel) return;
+      const mirror = order[next++];
+      running++;
+      askMirror(mirror, query, ctrl.signal, timeout).then(data => {
+        running--;
+        if (done) return;
+        finish();
+        cache.set(query, data);
+        writeStored(query, data);
+        try { localStorage.setItem(MIRROR_KEY, mirror); } catch { /* no storage */ }
+        resolve(data);
+      }, err => {
+        running--;
+        if (done) return;
+        if (signal?.aborted) { finish(); reject(err); return; }
+        const rest = refusal(err);
+        if (rest) coolDown(mirror, rest);
+        errors.push(String(err?.message || err));
+        if (next < order.length) launch();
+        else if (!running) { finish(); reject(new Error(errors.join(' | '))); }
+      });
+      if (next < order.length) timer = setTimeout(() => {
+        if (!slowSaid && onSlow) { slowSaid = true; try { onSlow(); } catch { /* UI only */ } }
+        launch();
+      }, stagger);
+    };
+    launch();
+  });
+  if (!signal) inflight.set(query, run);
   try {
-    return await new Promise((resolve, reject) => {
-      let next = 0, running = 0, done = false, timer = null;
-      const launch = () => {
-        clearTimeout(timer);
-        if (done || next >= order.length) return;
-        const mirror = order[next++];
-        running++;
-        askMirror(mirror, query, ctrl.signal, timeout).then(data => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          cache.set(query, data);
-          writeSession(query, data);
-          try { localStorage.setItem(MIRROR_KEY, mirror); } catch { /* no storage */ }
-          resolve(data);
-        }, err => {
-          running--;
-          if (done) return;
-          if (signal?.aborted) { done = true; reject(err); return; }
-          errors.push(String(err?.message || err));
-          if (next < order.length) launch();
-          else if (!running) { done = true; reject(new Error(errors.join(' | '))); }
-        });
-        if (next < order.length) timer = setTimeout(launch, stagger);
-      };
-      launch();
-    });
+    return await run;
   } finally {
+    inflight.delete(query);
     ctrl.abort(new Error('done'));
     signal?.removeEventListener('abort', stop);
   }

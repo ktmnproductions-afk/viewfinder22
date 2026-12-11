@@ -76,6 +76,10 @@ async function routeAll(context) {
     if (/overpass/.test(url)) {
       stats.overpass++;
       const body = decodeURIComponent((route.request().postData() || '').replace(/^data=/, '').replace(/\+/g, ' '));
+      if (body.includes('make photoscout')) {
+        const mark = part => ({ type: 'photoscout', id: 1, tags: { part } });
+        return json(route, { elements: [...SUBJECTS, mark('layers'), ...LAYERS, mark('parking'), ...PARKING] });
+      }
       if (body.includes('amenity=parking')) return json(route, { elements: PARKING });
       if (body.includes('tower:type')) return json(route, { elements: LAYERS });
       if (body.includes('out geom')) return json(route, vantageReply(body));
@@ -125,6 +129,7 @@ try {
   check('subjects listed and ranked', names[0] === 'Trsat Castle' && names.includes('Quiet statue'), names.join(', '));
   check('plaques are skipped', !names.includes('Plaque'));
   check('layer items merged in', ['Mill pond', 'Trsat stairs (steps)', 'City bell tower'].every(n => names.includes(n)));
+  check('one map data request per pin', stats.overpass === 1, `${stats.overpass} requests`);
   check('place name from reverse geocoding', (await page.textContent('#placeName')) === 'Rijeka');
   await page.waitForFunction(() => document.querySelector('#lightStrip')?.textContent.includes('Europe/Zagreb'));
   check('light times shown in the place time zone', true);

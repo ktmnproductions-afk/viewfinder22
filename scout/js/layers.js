@@ -1,27 +1,31 @@
 // Extra photo layers: reflections, leading lines, rooftops and towers to climb,
 // and hidden gems (photogenic places with few existing photos).
-import { overpass, fetchJSON } from './api.js';
+import { fetchJSON } from './api.js';
 import { distance, bearing, compass } from './geo.js';
 
 import { bboxHeader } from './places.js';
 
+/** Reflections, leading lines and rooftops, as Overpass filters (a bbox is added per query). */
+export const LAYER_FILTERS = [
+  'nwr[natural=water][water~"^(pond|lake|reservoir|basin|canal|harbour|lagoon|reflecting_pool|oxbow|moat)$"]',
+  'nwr[natural=water][name]',
+  'nwr[amenity=fountain][name]',
+  'way[highway=steps]',
+  'way[man_made~"^(pier|breakwater)$"]',
+  'way[highway~"^(footway|pedestrian|cycleway)$"][bridge][bridge!=no]',
+  'way[covered=arcade]',
+  'way[highway=pedestrian][name]',
+  'way[tunnel=building_passage]',
+  'nwr[man_made=tower]["tower:type"~"^(observation|bell_tower)$"]',
+  'nwr["tower:type"=observation]',
+  'nwr[tourism=viewpoint][building]',
+  'nwr[man_made=tower][tourism]',
+];
+
 export function layersQuery(p, radius) {
-  const a = '';
   return `${bboxHeader(p, radius)};
 (
-  nwr${a}[natural=water][water~"^(pond|lake|reservoir|basin|canal|harbour|lagoon|reflecting_pool|oxbow|moat)$"];
-  nwr${a}[natural=water][name];
-  nwr${a}[amenity=fountain][name];
-  way${a}[highway=steps];
-  way${a}[man_made~"^(pier|breakwater)$"];
-  way${a}[highway~"^(footway|pedestrian|cycleway)$"][bridge][bridge!=no];
-  way${a}[covered=arcade];
-  way${a}[highway=pedestrian][name];
-  way${a}[tunnel=building_passage];
-  nwr${a}[man_made=tower][tower:type~"^(observation|bell_tower)$"];
-  nwr${a}["tower:type"=observation];
-  nwr${a}[tourism=viewpoint][building];
-  nwr${a}[man_made=tower][tourism];
+  ${LAYER_FILTERS.join(';\n  ')};
 );
 out geom qt 600;`;
 }
@@ -113,12 +117,6 @@ export function toLayerItems(elements, origin) {
   }
   out.forEach(x => { x.score = Math.round(Math.max(0, Math.min(100, x.score))); });
   return out;
-}
-
-export async function findLayerItems(origin, radius, { signal } = {}) {
-  const data = await overpass(layersQuery(origin, Math.min(radius, 5000)), { signal });
-  const r = Math.min(radius, 5000);
-  return toLayerItems(data.elements, origin).filter(x => x.distance <= r * 1.05);
 }
 
 /** Positions of geotagged Commons photos in the area, for the hidden-gem test. */

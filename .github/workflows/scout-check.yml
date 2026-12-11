@@ -49,6 +49,10 @@ jobs:
         with:
           node-version: "22"
       - run: npm install --no-save playwright-core@1
+      - name: Overpass servers from a browser (Kastav, 2 km)
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node scout/tests/bench-overpass.mjs 45.37302 14.34902 2000
       - name: Rijeka
         env:
           CHROME_PATH: /usr/bin/google-chrome
