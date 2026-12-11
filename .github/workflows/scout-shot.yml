@@ -16,7 +16,7 @@ jobs:
       - run: npm install --no-save playwright-core@1
       - name: Wait for the Pages deploy of the new code
         run: |
-          for i in $(seq 1 40); do
+          for i in $(seq 1 2); do
             curl -s https://ktmnproductions-afk.github.io/viewfinder22/scout/js/scan.js | grep -q areaQuery && break
             sleep 15
           done
@@ -28,6 +28,9 @@ jobs:
           const b = await chromium.launch({ executablePath: process.env.CHROME_PATH, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] });
           const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
           const t0 = Date.now();
+          p.on('request', r => { if (/interpreter/.test(r.url())) console.log(`+${Date.now() - t0} ms ASK ${new URL(r.url()).host}${new URL(r.url()).pathname}`); });
+          p.on('requestfailed', r => { if (/interpreter/.test(r.url())) console.log(`+${Date.now() - t0} ms FAILED ${new URL(r.url()).host}: ${r.failure()?.errorText}`); });
+          p.on('response', async r => { if (/interpreter/.test(r.url())) { let t = ''; try { t = (await r.text()).replace(/\s+/g, ' ').slice(0, 400); } catch {} console.log(`+${Date.now() - t0} ms HTTP ${r.status()} ${new URL(r.url()).host}: ${t.startsWith('{') ? t.slice(0, 80) : t}`); } });
           await p.goto('https://ktmnproductions-afk.github.io/viewfinder22/scout/?v=' + Date.now() + '#@45.37302,14.34902,15&r=2000');
           await p.waitForSelector('#shootList .item, #shootList .error, #shootList .empty', { timeout: 90000 });
           console.log('Shoot list ready in', Date.now() - t0, 'ms');
@@ -35,6 +38,7 @@ jobs:
           console.log('errors:', await p.$eval('#shootList', e => e.querySelector('.error')?.textContent || 'none'));
           await p.waitForTimeout(4000);
           await p.screenshot({ path: 'kastav-shoot.png' });
+          await p.click('#shootList .item'); await p.click('#findSpots'); await p.waitForSelector('#vantageList .vantage, #vantageList .error, #vantageList .empty', { timeout: 90000 }); console.log('camera positions ready at', Date.now() - t0);
           await p.click('#tab-park');
           await p.waitForTimeout(1500);
           console.log(await p.$$eval('#parkList .item', e => e.length), 'car parks');
@@ -46,4 +50,4 @@ jobs:
         if: always()
         run: |
           git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
-          git add -f kastav-*.png && git commit -m "screenshots" && git push
+          echo skip
