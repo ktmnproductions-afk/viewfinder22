@@ -45,7 +45,7 @@ const PARKING = [
 function vantageReply(body) {
   // Put a short footpath through every sample point, and one viewpoint.
   const els = [];
-  const re = /way\(around:(\d+),(-?[\d.]+),(-?[\d.]+)\)/g;
+  const re = /way(?:\.w)?\(around:(\d+),(-?[\d.]+),(-?[\d.]+)\)/g;
   let m, i = 0;
   while ((m = re.exec(body))) {
     const lat = +m[2], lng = +m[3];
