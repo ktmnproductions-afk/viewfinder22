@@ -85,7 +85,7 @@
         <div class="tabs" role="tablist" aria-label="Results">
           <button role="tab" id="tab-shoot" aria-controls="panel-shoot" aria-selected="true">Shoot <span class="count" id="shootCount">…</span></button>
           <button role="tab" id="tab-park" aria-controls="panel-park" aria-selected="false" tabindex="-1">Park <span class="count" id="parkCount">…</span></button>
-          <button role="tab" id="tab-views" aria-controls="panel-views" aria-selected="false" tabindex="-1">Views of here</button>
+          <button role="tab" id="tab-views" aria-controls="panel-views" aria-selected="false" tabindex="-1">Views of here <span class="count" id="viewsCount">…</span></button>
         </div>
 
         <div role="tabpanel" id="panel-shoot" aria-labelledby="tab-shoot">
@@ -97,8 +97,7 @@
           <div id="parkList" class="list" aria-live="polite"></div>
         </div>
         <div role="tabpanel" id="panel-views" aria-labelledby="tab-views" hidden>
-          <p class="muted">Spots around this place with a view back onto it: viewpoints, high ground, piers and bridges, checked for a terrain sightline.</p>
-          <button id="findTownViews" class="primary wide" type="button">Find views of this place</button>
+          <p class="muted">Spots around this place with a view back onto it: viewpoints, high ground, piers and bridges, checked for a terrain sightline. They are numbered on the map as camera pins.</p>
           <div id="townViews" class="list" aria-live="polite"></div>
         </div>
       </section>

@@ -66,7 +66,7 @@ const forecastHours = () => {
   return { utc_offset_seconds: 3600, timezone: 'Europe/Zagreb', hourly: { time, cloud_cover: cloud, precipitation_probability: rain, wind_speed_10m: wind } };
 };
 
-const stats = { overpass: 0 };
+const stats = { overpass: 0, area: 0 };
 async function routeAll(context) {
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, async route => {
     const url = route.request().url();
@@ -77,6 +77,7 @@ async function routeAll(context) {
       stats.overpass++;
       const body = decodeURIComponent((route.request().postData() || '').replace(/^data=/, '').replace(/\+/g, ' '));
       if (body.includes('make photoscout')) {
+        stats.area++;
         const mark = part => ({ type: 'photoscout', id: 1, tags: { part } });
         return json(route, { elements: [...SUBJECTS, mark('layers'), ...LAYERS, mark('parking'), ...PARKING] });
       }
@@ -129,7 +130,15 @@ try {
   check('subjects listed and ranked', names[0] === 'Trsat Castle' && names.includes('Quiet statue'), names.join(', '));
   check('plaques are skipped', !names.includes('Plaque'));
   check('layer items merged in', ['Mill pond', 'Trsat stairs (steps)', 'City bell tower'].every(n => names.includes(n)));
-  check('one map data request per pin', stats.overpass === 1, `${stats.overpass} requests`);
+  check('one map data request for sights and parking', stats.area === 1, `${stats.area} area requests`);
+  // Views onto the place come straight after, with no button press.
+  await page.waitForSelector('#townViews .vantage', { state: 'attached', timeout: 20000 });
+  const autoViews = await page.$$eval('#townViews .vantage', e => e.length);
+  const cameraPins = await page.$$eval('.mk.camera', e => e.length);
+  check('views of the place load on their own', autoViews >= 3 && cameraPins === autoViews && (await page.textContent('#viewsCount')) === String(autoViews), `${autoViews} views, ${cameraPins} camera pins`);
+  check('views ask for focal lengths', /\d+ mm/.test(await page.textContent('#townViews')));
+  check('two map data requests in all', stats.overpass === 2, `${stats.overpass} requests`);
+  await page.waitForFunction(() => !window.photoScout.map.isMoving());
   check('place name from reverse geocoding', (await page.textContent('#placeName')) === 'Rijeka');
   await page.waitForFunction(() => document.querySelector('#lightStrip')?.textContent.includes('Europe/Zagreb'));
   check('light times shown in the place time zone', true);
@@ -203,9 +212,9 @@ try {
   await page.click('#backBtn');
 
   await page.click('#tab-views');
-  await page.click('#findTownViews');
-  await page.waitForSelector('#townViews .vantage', { timeout: 20000 });
-  check('views of the place', (await page.$$eval('#townViews .vantage', e => e.length)) >= 3);
+  check('views of the place still listed', (await page.$$eval('#townViews .vantage', e => e.length)) >= 3);
+  check('camera pins back on the map', (await page.$$eval('.mk.camera', e => e.length)) >= 3);
+  await page.screenshot({ path: `${shots}/4-views-of-here.png` });
 
   await page.click('#savedBtn');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#exportGpx')]);
