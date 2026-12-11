@@ -50,6 +50,7 @@ const state = {
   subject: null,
   vantages: [],
   townVantages: [],
+  mapMovedByUser: false,
   saved: loadSaved(),
   markers: { pin: null, subjects: [], parking: [], cameras: [] },
   ctrl: null,
@@ -262,7 +263,9 @@ async function setPin(p, { name = null, zoom = true } = {}) {
 
   $('placeName').textContent = name || 'Dropped pin';
   $('placeCoords').textContent = formatCoord(state.pin);
-  $('townViews').innerHTML = '';
+  $('townViews').innerHTML = '<div class="loading">Views onto this place load after the sights and parking…</div>';
+  $('viewsCount').textContent = '…';
+  state.mapMovedByUser = false;
   $('shootCount').textContent = '…';
   $('parkCount').textContent = '…';
   $('shootList').innerHTML = '<div class="loading">Looking for things worth photographing…</div>';
@@ -312,6 +315,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     renderSubjects();
     state.parking = parking;
     renderParking();
+    runTownViews(signal);
     photoDensity(state.pin, radius, { signal }).then(photos => {
       if (!signal.aborted && markHiddenGems(state.subjects, photos)) renderSubjects();
     }).catch(() => {});
@@ -330,6 +334,9 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     $('shootList').innerHTML = `<div class="error">${friendlyError(err)} ${retry}</div>`;
     $('parkList').innerHTML = `<div class="error">${friendlyError(err)} ${retry}</div>`;
     document.querySelectorAll('#shootList [data-retry], #parkList [data-retry]').forEach(b => { b.onclick = () => setPin(state.pin, { name, zoom: false }); });
+    $('viewsCount').textContent = '!';
+    $('townViews').innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
+    $('townViews').querySelector('[data-retry]').onclick = () => runTownViews(signal);
   });
 }
 
@@ -575,20 +582,34 @@ function noHistory(s) {
 }
 
 async function runVantages(target, mode, container, signal) {
-  const btn = mode === 'subject' ? $('findSpots') : $('findTownViews');
-  btn.disabled = true;
+  const btn = mode === 'subject' ? $('findSpots') : null;
+  if (btn) btn.disabled = true;
   container.innerHTML = `<div class="loading">Checking spots around ${esc(target.name || 'this place')} for a clear view and the right focal length…</div>`;
   try {
     const res = await findVantages(target, { mode, date: placeNoon(), signal });
     if (signal.aborted) return;
-    if (mode === 'subject') state.vantages = res.vantages; else state.townVantages = res.vantages;
+    if (mode === 'subject') state.vantages = res.vantages;
+    else { state.townVantages = res.vantages; $('viewsCount').textContent = res.vantages.length; }
     renderVantages(res, target, mode, container);
   } catch (err) {
     if (signal.aborted) return;
-    container.innerHTML = `<div class="error">${friendlyError(err)}</div>`;
+    if (mode === 'town') {
+      $('viewsCount').textContent = '!';
+      container.innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
+      container.querySelector('[data-retry]').onclick = () => runTownViews(signal);
+    } else container.innerHTML = `<div class="error">${friendlyError(err)}</div>`;
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   }
+}
+
+// Views onto the pinned place are worked out as soon as the area scan is done
+// (one request after the other, so the two never compete for the free map
+// servers' few query slots) and shown on the map as numbered camera pins.
+function runTownViews(signal) {
+  if (!state.pin || signal.aborted) return;
+  const name = $('placeName').textContent;
+  return runVantages({ ...state.pin, name, kind: 'town', tags: {} }, 'town', $('townViews'), signal);
 }
 
 function renderVantages(res, target, mode, container) {
@@ -608,13 +629,28 @@ function renderVantages(res, target, mode, container) {
     renderSavedCount();
   }));
 
+  container.querySelector('.vantage')?.classList.add('active');
+  if (mode === 'town') {
+    // Arrives on its own after the pin: draw the pins only while the place is
+    // on screen, and zoom out to them unless the user has moved the map since.
+    if (state.view !== 'place') return;
+    renderTownVantageMarkers();
+    drawVantageOverlays(0);
+    if (!state.mapMovedByUser) fitToViews(list, target);
+    return;
+  }
   const key = 'cameras';
   clearMarkers(key);
   list.forEach((v, i) => {
-    state.markers[key].push(marker(markerButton('camera', String(i + 1), `Camera position ${i + 1}: ${v.lens.focal} mm, ${formatDistance(v.distance)}`), v, () => focusVantage(i, list, target)));
+    state.markers[key].push(marker(markerButton('camera', String(i + 1), cameraTitle(v, i)), v, () => focusVantage(i, list, target)));
   });
   drawVantageOverlays(0);
-  container.querySelector('.vantage')?.classList.add('active');
+  fitToViews(list, target);
+}
+
+const cameraTitle = (v, i) => `Camera position ${i + 1}: ${v.lens.focal} mm, ${formatDistance(v.distance)}`;
+
+function fitToViews(list, target) {
   const bounds = new maplibregl.LngLatBounds([target.lng, target.lat], [target.lng, target.lat]);
   list.forEach(v => bounds.extend([v.lng, v.lat]));
   map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 17, duration: 600 });
@@ -623,7 +659,7 @@ function renderVantages(res, target, mode, container) {
 function renderTownVantageMarkers() {
   if (!state.townVantages.length) return;
   clearMarkers('cameras');
-  state.townVantages.forEach((v, i) => state.markers.cameras.push(marker(markerButton('camera', String(i + 1), `View ${i + 1}`), v, () => focusVantage(i, state.townVantages, state.pin))));
+  state.townVantages.forEach((v, i) => state.markers.cameras.push(marker(markerButton('camera', String(i + 1), cameraTitle(v, i)), v, () => { selectTab('views'); focusVantage(i, state.townVantages, state.pin); })));
 }
 
 function focusVantage(i, list, target) {
@@ -681,7 +717,10 @@ function selectTab(name) {
 }
 const tabs = ['shoot', 'park', 'views'];
 tabs.forEach((t, i) => {
-  $(`tab-${t}`).addEventListener('click', () => selectTab(t));
+  $(`tab-${t}`).addEventListener('click', () => {
+    selectTab(t);
+    if (t === 'views' && state.townVantages.length) fitToViews(state.townVantages, state.pin);
+  });
   $(`tab-${t}`).addEventListener('keydown', e => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
@@ -701,10 +740,6 @@ $('backBtn').addEventListener('click', () => {
   state.subjectCtrl?.abort();
   state.vantages = [];
   show('place');
-});
-$('findTownViews').addEventListener('click', () => {
-  const name = $('placeName').textContent;
-  runVantages({ ...state.pin, name, kind: 'town', tags: {} }, 'town', $('townViews'), state.ctrl.signal);
 });
 
 let searchCtrl;
@@ -751,6 +786,8 @@ $('date').addEventListener('change', () => {
   renderLight();
 });
 
+// Only moves the user makes (drag, wheel, pinch) carry an originalEvent.
+map.on('movestart', e => { if (e.originalEvent) state.mapMovedByUser = true; });
 map.on('click', e => setPin({ lat: e.lngLat.lat, lng: e.lngLat.lng }, { zoom: false }));
 
 // Bottom sheet on phones: tap the handle to cycle sizes.
