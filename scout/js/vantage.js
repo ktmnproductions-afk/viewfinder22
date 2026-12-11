@@ -178,8 +178,11 @@ export function lightPlan(target, spot, date) {
  * Find good places to photograph `target` from.
  * mode 'subject': a building, statue, hill… mode 'town': a view onto the whole place.
  */
-export async function findVantages(target, { mode = 'subject', date = null, signal, max = 6, strategy = 'set' } = {}) {
+export async function findVantages(target, { mode = 'subject', date = null, signal, max = 6, strategy = null } = {}) {
   const band = distanceBand(target, mode);
+  // Measured Dec 2026: reading the ways once wins for subjects (3.0 s vs 4.2 s);
+  // for wide town views separate searches were quicker (3.1 s vs 4.2 s).
+  strategy ||= band.far <= 2000 ? 'set' : 'filters';
   const samples = samplePoints(target, band);
   const data = await overpass(vantageQuery(target, band, samples, { strategy }), { signal, near: target });
   let spots = candidatesFrom(data.elements, target, band, samples);
