@@ -1,0 +1,468 @@
+// Energy places, ley lines and odd, spiritual places: a layer that loads only
+// when the user asks for it, with its own request (never part of the pin scan).
+//
+// Everything here is folklore or alternative belief. Each item says where the
+// claim comes from: "traditional" (folklore, place names, devotion), "claimed"
+// (named by believers, such as famous energy lines) or "computed" (lines this
+// app works out from mapped sites). Nothing is presented as fact.
+//
+// Data shapes, kept plain so a later, detailed lines project can build on them:
+//   MysticPlace  { id, name, lat, lng, kind, category, claim, label, why, tags, osmUrl, source, distance, bearing, score, lineWeight }
+//   MysticLine   { id, type: 'ley'|'synchronic'|'famous', name, claim, path: [{lat,lng}], members: [placeId], stats: {...}, note }
+//   FamousLine   { id, name, type, claim, note, source, sites: [{ name, lat, lng }] }
+import { overpass, fetchJSON } from './api.js';
+import { bboxOf } from './places.js';
+import { distance, bearing, destination, EARTH_RADIUS } from './geo.js';
+import { snapPoint } from './scan.js';
+
+export const MYSTIC_MIN_RADIUS = 5000;
+export const MYSTIC_MAX_RADIUS = 15000;
+export const mysticRadius = r => Math.max(MYSTIC_MIN_RADIUS, Math.min(MYSTIC_MAX_RADIUS, r));
+
+/** Kinds of place, each with its own icon (icons.js uses the same ids). */
+export const MYSTIC_KINDS = {
+  megalith: { label: 'Standing stones & dolmens', one: 'Megalith', claim: 'traditional', lineWeight: 3 },
+  mound: { label: 'Burial mounds & old tombs', one: 'Burial mound', claim: 'traditional', lineWeight: 3 },
+  ancient: { label: 'Ancient sites', one: 'Ancient site', claim: 'traditional', lineWeight: 2 },
+  holywell: { label: 'Holy wells & springs', one: 'Holy well', claim: 'traditional', lineWeight: 3 },
+  shrine: { label: 'Shrines & pilgrimage', one: 'Shrine', claim: 'traditional', lineWeight: 2 },
+  sacred: { label: 'Sacred sites, trees & groves', one: 'Sacred site', claim: 'traditional', lineWeight: 3 },
+  myth: { label: 'Folklore place names', one: 'Folklore name', claim: 'traditional', lineWeight: 2 },
+  energy: { label: 'Claimed energy places', one: 'Energy place', claim: 'claimed', lineWeight: 3 },
+  curiosity: { label: 'Odd places & curiosities', one: 'Curiosity', claim: 'traditional', lineWeight: 1 },
+};
+export const MYSTIC_LINE_TYPES = {
+  ley: { label: 'Ley-style alignments', claim: 'computed' },
+  synchronic: { label: 'Synchronic line candidates', claim: 'computed' },
+  famous: { label: 'Famous claimed lines', claim: 'claimed' },
+};
+export const CLAIM_LABEL = { traditional: 'Traditional', claimed: 'Claimed', computed: 'Computed' };
+
+// Old Slavic gods (the Perun–Veles–Mokoš "sacred landscape" studied by Belaj and
+// Pleterski), fairies, witches and devils in place names across Europe.
+export const FOLKLORE_NAMES = 'Perun|Veles|Volos|Mokoš|Mokos|Svetovid|Svantevit|Triglav|Jarilo|Vilin|Vilenj|Vilinsk|Vile |Vještic|Vjestic|Coprnic|Štrig|Strigon|Hexen|Teufel|Vrag|Vražj|Đavol|Hudič|Fairy|Fairies|Witch|Devil|Druid|Strega|Streghe|Diavol|Zmaj|Dragon';
+const ENERGY_NAMES = 'energ|vortex|ley line|kraftort|kraftplatz|chakra|synchron';
+
+/** The layer's Overpass request: one request, only when the user asks. */
+export function mysticQuery(p, radius) {
+  const c = snapPoint(p);
+  const b = `(${bboxOf(c, mysticRadius(radius) + 200)})`;
+  const f = [
+    `nwr[historic=archaeological_site]${b}`,
+    `nwr[historic~"^(menhir|standing_stone|stone|megalith|tomb|tumulus|wayside_shrine|holy_well|sacred_site|petroglyph|rune_stone|stone_circle|labyrinth)$"]${b}`,
+    `nwr[place_of_worship~"^(holy_well|shrine|sacred_site|grove|cave|lourdes_grotto)$"]${b}`,
+    `nwr[natural=spring][religion]${b}`,
+    `nwr[natural=spring][name~"(^| )(sv\\\\.?|sveti|sveta|sveto|holy|saint|st\\\\.?|santa|san|heilig|svet)( |$)",i]${b}`,
+    `nwr[amenity=place_of_worship][religion~"^(pagan|ethnic|spiritualist|druidism|shinto|wicca|unitarian_universalist|animism)$"]${b}`,
+    `nwr[pilgrimage=yes]${b}`,
+    `nwr[natural=tree][denotation~"^(natural_monument|landmark)$"]${b}`,
+    `nwr[natural=tree][name]${b}`,
+    `nwr[natural~"^(cave_entrance|arch|stone|rock|sinkhole)$"][name]${b}`,
+    `node[name~"${FOLKLORE_NAMES}",i][!highway][!shop][!amenity][!office][!craft][!public_transport][!railway]${b}`,
+    `nwr[name~"${ENERGY_NAMES}",i][!shop][!office][!craft][!power][!highway]${b}`,
+    // Watkins' "markers" for alignments: hilltops, castles and old churches.
+    // They are used for the lines only, not shown as pins.
+    `node[natural=peak][name]${b}`,
+    `nwr[historic~"^(castle|ruins|fort|church|chapel|monastery)$"]${b}`,
+    `nwr[amenity=place_of_worship][~"^(historic|heritage)$"~"."]${b}`,
+  ];
+  return `[out:json][timeout:25];
+(
+  ${f.join(';\n  ')};
+);
+out center tags qt 900;`;
+}
+
+const pos = el => Number.isFinite(el.lat) ? { lat: el.lat, lng: el.lon } : el.center ? { lat: el.center.lat, lng: el.center.lon } : null;
+const re = s => new RegExp(s, 'i');
+const FOLK_RE = re(FOLKLORE_NAMES);
+const ENERGY_RE = re(ENERGY_NAMES);
+const MEGALITH_TYPE = { menhir: 'Menhir (standing stone)', dolmen: 'Dolmen', stone_circle: 'Stone circle', alignment: 'Stone row', stone_ship: 'Stone ship', cist: 'Stone cist', passage_grave: 'Passage grave', gallery_grave: 'Gallery grave', chamber: 'Chamber tomb', stećak: 'Stećak (medieval tombstone)', nuraghe: 'Nuraghe', tholos: 'Tholos tomb', ring_cairn: 'Ring cairn', long_barrow: 'Long barrow', round_barrow: 'Round barrow', well: 'Sacred well' };
+
+/** Which kind of mystic place an OSM element is, with a short reason. null = marker only or nothing. */
+export function classifyMystic(t) {
+  const site = t.archaeological_site || t.site_type || '';
+  const name = t.name || '';
+  if (ENERGY_RE.test(name) && !t.highway) return { kind: 'energy', label: 'Claimed energy place', why: 'Named as an energy place by the people who mapped it.' };
+  if (site === 'megalith' || t.megalith_type || /^(menhir|standing_stone|megalith|stone_circle)$/.test(t.historic)) {
+    return { kind: 'megalith', label: MEGALITH_TYPE[t.megalith_type] || (t.historic === 'stone_circle' ? 'Stone circle' : t.historic === 'menhir' ? 'Menhir (standing stone)' : 'Megalith'), why: 'Prehistoric stones. Dowsers and ley hunters often call megaliths energy places; archaeology sees tombs, markers and ritual sites.' };
+  }
+  if (site === 'tumulus' || t.tomb === 'tumulus' || t.historic === 'tumulus' || /barrow|cairn|tumul|gomil|gromil/i.test(name)) {
+    return { kind: 'mound', label: 'Burial mound', why: 'An ancient burial mound. In folklore such mounds are doors to the otherworld.' };
+  }
+  if (t.historic === 'tomb' && /^(dolmen|rock-cut|hypogeum|tumulus|mausoleum)$/.test(t.tomb || '')) {
+    return { kind: 'mound', label: t.tomb === 'mausoleum' ? 'Mausoleum' : 'Ancient tomb', why: 'An old tomb.' };
+  }
+  if (t.place_of_worship === 'holy_well' || t.historic === 'holy_well' || (t.natural === 'spring' && (t.religion || /(^| )(sv\.?|sveti|sveta|sveto|holy|saint|st\.?|santa|san|heilig|svet)( |$)/i.test(name)))) {
+    return { kind: 'holywell', label: t.natural === 'spring' ? 'Sacred spring' : 'Holy well', why: 'Water believed to heal or bless. Many holy wells were sacred before Christianity.' };
+  }
+  if (t.historic === 'sacred_site' || t.place_of_worship === 'sacred_site' || t.place_of_worship === 'grove' || /^(pagan|ethnic|druidism|wicca|animism|shinto)$/.test(t.religion || '')) {
+    return { kind: 'sacred', label: t.place_of_worship === 'grove' ? 'Sacred grove' : t.religion === 'pagan' ? 'Pagan sacred site' : 'Sacred site', why: 'Mapped as a sacred place.' };
+  }
+  if (t.natural === 'tree' && (t.denotation || name)) {
+    return { kind: 'sacred', label: name ? 'Named old tree' : 'Notable tree', why: 'A named or protected tree. Old trees were often village meeting and sacred places.' };
+  }
+  if (t.pilgrimage === 'yes' || t.place_of_worship === 'lourdes_grotto' || t.place_of_worship === 'shrine' || t.historic === 'wayside_shrine') {
+    return { kind: 'shrine', label: t.pilgrimage === 'yes' ? 'Pilgrimage site' : t.place_of_worship === 'lourdes_grotto' ? 'Lourdes grotto' : 'Wayside shrine', why: t.pilgrimage === 'yes' ? 'A place people travel to for devotion.' : 'A small roadside shrine; many stand on old crossroads and boundaries.' };
+  }
+  if (t.place_of_worship === 'cave') return { kind: 'sacred', label: 'Sacred cave', why: 'A cave used for worship.' };
+  if (FOLK_RE.test(name) && !t.highway) {
+    const god = name.match(/Perun|Veles|Volos|Mokoš|Mokos|Svetovid|Svantevit|Triglav|Jarilo/i);
+    return { kind: 'myth', label: god ? `Named after ${god[0][0].toUpperCase()}${god[0].slice(1).toLowerCase()}` : 'Folklore place name', why: god ? 'The name keeps an old Slavic god. Belaj and Pleterski read such names as traces of a sacred landscape of Perun (heights), Veles (water, below) and Mokoš.' : 'The name keeps a story of fairies, witches, dragons or the devil.' };
+  }
+  if (t.historic === 'archaeological_site' || t.historic === 'petroglyph' || t.historic === 'rune_stone' || t.historic === 'labyrinth') {
+    const what = { fortification: 'Hillfort', settlement: 'Ancient settlement', petroglyph: 'Rock carving', necropolis: 'Ancient cemetery', temple: 'Ancient temple', sanctuary: 'Ancient sanctuary' }[site] || (t.historic === 'petroglyph' ? 'Rock carving' : t.historic === 'labyrinth' ? 'Labyrinth' : 'Ancient site');
+    return { kind: site === 'temple' || site === 'sanctuary' ? 'sacred' : 'ancient', label: what, why: 'An archaeological site. Ley hunters use old sites like this as markers.' };
+  }
+  if (/^(cave_entrance|arch|stone|rock|sinkhole)$/.test(t.natural || '') || t.historic === 'stone') {
+    const what = { cave_entrance: 'Cave', arch: 'Rock arch', stone: 'Odd stone', rock: 'Odd rock', sinkhole: 'Sinkhole' }[t.natural] || 'Notable stone';
+    return { kind: 'curiosity', label: what, why: 'An odd natural place. Caves, arches and lone stones often carry legends.' };
+  }
+  return null;
+}
+
+/** Hilltops, castles and old churches count as alignment markers. */
+function markerOf(t) {
+  if (t.natural === 'peak') return 'Hilltop';
+  if (t.historic === 'castle' || t.historic === 'fort') return 'Castle';
+  if (t.historic === 'ruins') return 'Ruins';
+  if (t.amenity === 'place_of_worship' || /^(church|chapel|monastery)$/.test(t.historic || '')) return 'Old church';
+  return null;
+}
+
+/**
+ * Turn the reply into places (pins) and markers (alignment points only).
+ * Returns { places, markers }; both have { id, name, lat, lng, lineWeight }.
+ */
+export function toMysticPlaces(elements, origin) {
+  const places = [], markers = [], seen = new Set();
+  for (const el of elements || []) {
+    const id = `${el.type}/${el.id}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const p = pos(el);
+    if (!p) continue;
+    const t = el.tags || {};
+    const c = classifyMystic(t);
+    const base = { id, osmUrl: `https://www.openstreetmap.org/${el.type}/${el.id}`, ...p, tags: t, distance: distance(origin, p), bearing: bearing(origin, p), source: 'OpenStreetMap' };
+    if (c) {
+      const k = MYSTIC_KINDS[c.kind];
+      places.push({ ...base, kind: c.kind, category: c.kind, layers: [], claim: k.claim, label: c.label, why: c.why, name: t.name || c.label, lineWeight: k.lineWeight, score: 30 + (t.name ? 15 : 0) + (t.wikidata || t.wikipedia ? 15 : 0) + k.lineWeight * 5 });
+      continue;
+    }
+    const m = markerOf(t);
+    if (m) markers.push({ ...base, kind: 'marker', label: m, name: t.name || m, lineWeight: 1 });
+  }
+  places.sort((a, b) => b.score - a.score || a.distance - b.distance);
+  return { places, markers };
+}
+
+// ---------- Wikidata (optional extra source) ----------
+
+// Class names (English labels of "instance of") that count, matched as text so
+// the list needs no item numbers. Order matters: the first match decides the kind.
+const WD_CLASSES = [
+  ['megalith', /megalith|menhir|dolmen|stone circle|standing stone|stone row|cromlech|stone alignment|stećak/i],
+  ['mound', /tumulus|barrow|burial mound|cairn|kurgan|passage grave/i],
+  ['holywell', /holy well|sacred spring|holy spring|hagiasma/i],
+  ['sacred', /sacred|holy (mountain|tree|site|place)|sanctuary|pagan|grove|shrine cave/i],
+  ['shrine', /pilgrimage|marian shrine|wayside shrine|shrine/i],
+  ['ancient', /hillfort|gradina|castelliere|petroglyph|rock art|cup.and.ring|archaeological site|prehistoric/i],
+  ['curiosity', /labyrinth|maze|legend|cave/i],
+];
+
+export function wikidataQuery(p, radiusKm) {
+  const rx = WD_CLASSES.map(([, r]) => r.source).join('|').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return `SELECT ?item ?itemLabel ?loc ?classLabel WHERE {
+  SERVICE wikibase:around { ?item wdt:P625 ?loc . bd:serviceParam wikibase:center "Point(${p.lng} ${p.lat})"^^geo:wktLiteral ; wikibase:radius "${radiusKm}" . }
+  ?item wdt:P31 ?class . ?class rdfs:label ?classLabel . FILTER(LANG(?classLabel) = "en")
+  FILTER(REGEX(?classLabel, "${rx}", "i"))
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en,hr,sl,it,de,fr" . }
+} LIMIT 300`;
+}
+
+/** Parse a SPARQL reply into MysticPlaces. */
+export function toWikidataPlaces(bindings, origin) {
+  const out = new Map();
+  for (const b of bindings || []) {
+    const m = /Point\(([-\d.]+) ([-\d.]+)\)/.exec(b.loc?.value || '');
+    if (!m) continue;
+    const p = { lat: +m[2], lng: +m[1] };
+    const qid = (b.item?.value || '').split('/').pop();
+    if (!qid || out.has(qid)) continue;
+    const cls = b.classLabel?.value || '';
+    const hit = WD_CLASSES.find(([, r]) => r.test(cls));
+    if (!hit) continue;
+    const kind = hit[0], k = MYSTIC_KINDS[kind];
+    const name = b.itemLabel?.value && !/^Q\d+$/.test(b.itemLabel.value) ? b.itemLabel.value : cls;
+    out.set(qid, {
+      id: `wd/${qid}`, osmUrl: `https://www.wikidata.org/wiki/${qid}`, ...p, tags: { wikidata: qid, name },
+      distance: distance(origin, p), bearing: bearing(origin, p), source: 'Wikidata',
+      kind, category: kind, layers: [], claim: k.claim, label: cls[0].toUpperCase() + cls.slice(1), why: `Listed on Wikidata as a ${cls}.`,
+      name, lineWeight: k.lineWeight, score: 45 + k.lineWeight * 5,
+    });
+  }
+  return [...out.values()];
+}
+
+export async function wikidataSacred(p, radius, { signal } = {}) {
+  const km = Math.round(mysticRadius(radius) / 100) / 10;
+  const url = `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(wikidataQuery(p, km))}`;
+  const data = await fetchJSON(url, { signal, timeout: 20000, init: { headers: { Accept: 'application/sparql-results+json' } } });
+  return toWikidataPlaces(data?.results?.bindings, p);
+}
+
+/** Merge Wikidata places into the OSM list, skipping ones OSM already has. */
+export function mergePlaces(osm, wd) {
+  const byQ = new Set(osm.map(x => x.tags?.wikidata).filter(Boolean));
+  const extra = wd.filter(w => !byQ.has(w.tags.wikidata) && !osm.some(o => distance(o, w) < 60 && o.kind === w.kind));
+  return [...osm, ...extra].sort((a, b) => b.score - a.score || a.distance - b.distance);
+}
+
+// ---------- Ley-style alignments ----------
+
+/** Seeded random numbers, so the chance baseline is the same every time. */
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+const toXY = (o, k) => p => ({ x: (p.lng - o.lng) * k * 111320, y: (p.lat - o.lat) * 111320 });
+
+/**
+ * Find straight alignments of at least `minPoints` sites, the way ley hunters
+ * do it (Alfred Watkins, 1921): two sites define a line, and any other site
+ * within `tolerance` metres of it counts. Works on a flat local projection,
+ * which is accurate to a few metres over the 30 km this layer covers.
+ * `pts` items need {lat, lng, lineWeight}. Returns lines with member indexes.
+ */
+export function detectAlignments(pts, origin, { minPoints = 4, minLength = 1500, tolerance = 60, maxLines = 6, minWeight = 7, minSacred = 2 } = {}) {
+  const k = Math.cos(origin.lat * Math.PI / 180);
+  const xy = pts.map(toXY(origin, k));
+  const n = xy.length;
+  const found = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const dx = xy[j].x - xy[i].x, dy = xy[j].y - xy[i].y;
+      const L = Math.hypot(dx, dy);
+      if (L < minLength) continue;
+      const ux = dx / L, uy = dy / L;
+      const members = [];
+      let err = 0;
+      for (let m = 0; m < n; m++) {
+        const ax = xy[m].x - xy[i].x, ay = xy[m].y - xy[i].y;
+        const cross = Math.abs(ax * uy - ay * ux);
+        if (cross <= tolerance) { members.push(m); err += cross; }
+      }
+      if (members.length < minPoints) continue;
+      const weight = members.reduce((s, m) => s + (pts[m].lineWeight || 1), 0);
+      const sacred = members.filter(m => (pts[m].lineWeight || 1) >= 2).length;
+      if (weight < minWeight || sacred < minSacred) continue;
+      // Ends of the line: the two members furthest apart along it.
+      let lo = Infinity, hi = -Infinity, a = i, b = j;
+      for (const m of members) {
+        const t = (xy[m].x - xy[i].x) * ux + (xy[m].y - xy[i].y) * uy;
+        if (t < lo) { lo = t; a = m; }
+        if (t > hi) { hi = t; b = m; }
+      }
+      found.push({ members, a, b, length: hi - lo, weight, sacred, meanError: err / members.length, angle: (Math.atan2(ux, uy) * 180 / Math.PI + 360) % 180 });
+    }
+  }
+  // Best first: more sites, more weight, tighter fit. Then drop near-duplicates.
+  found.sort((p, q) => q.sacred - p.sacred || q.members.length - p.members.length || q.weight - p.weight || p.meanError - q.meanError);
+  const out = [];
+  for (const f of found) {
+    const dup = out.some(o => {
+      const shared = f.members.filter(m => o.members.includes(m)).length;
+      const dAng = Math.abs(((f.angle - o.angle) + 270) % 180 - 90);
+      return shared >= 3 || (shared >= 2 && dAng < 4);
+    });
+    if (!dup) out.push(f);
+    if (out.length >= maxLines) break;
+  }
+  return out;
+}
+
+/** How many lines the same test finds in random points of the same area: the chance baseline. */
+export function chanceAlignments(pts, origin, radius, opts = {}, trials = 3) {
+  const r = rng(pts.length * 7919 + Math.round(radius));
+  let total = 0;
+  const dLat = radius / 111320, dLng = radius / (111320 * Math.cos(origin.lat * Math.PI / 180));
+  for (let t = 0; t < trials; t++) {
+    const fake = pts.map(p => ({ lat: origin.lat + (r() * 2 - 1) * dLat, lng: origin.lng + (r() * 2 - 1) * dLng, lineWeight: p.lineWeight }));
+    total += detectAlignments(fake, origin, { ...opts, maxLines: 50 }).length;
+  }
+  return total / trials;
+}
+
+/** Ley-style lines through the area's sites, as MysticLines. */
+export function leyLines(places, markers, origin, radius) {
+  // Keep the work bounded (the test is n³): sacred places first, then markers.
+  const pool = [...places.filter(p => p.kind !== 'curiosity'), ...markers].slice(0, 220);
+  const opts = { minPoints: 4, minLength: Math.min(3000, radius / 3), tolerance: Math.max(40, Math.min(90, radius / 150)) };
+  const lines = detectAlignments(pool, origin, opts);
+  const chance = chanceAlignments(pool, origin, radius, opts);
+  return {
+    chance,
+    pool: pool.length,
+    tolerance: opts.tolerance,
+    lines: lines.map((l, i) => {
+      const A = pool[l.a], B = pool[l.b];
+      const ext = l.length * 0.12;
+      const brg = bearing(A, B);
+      return {
+        id: `ley-${i + 1}`, type: 'ley', claim: 'computed', name: `Alignment ${i + 1}: ${l.members.length} sites`,
+        path: [destination(A, brg + 180, ext), destination(B, brg, ext)],
+        members: l.members.map(m => pool[m].id),
+        sites: l.members.map(m => ({ id: pool[m].id, name: pool[m].name, label: pool[m].label, marker: pool[m].kind === 'marker' })),
+        stats: { sites: l.members.length, sacred: l.sacred, length: Math.round(l.length), bearing: Math.round(brg), meanError: Math.round(l.meanError), tolerance: Math.round(opts.tolerance) },
+      };
+    }),
+  };
+}
+
+// ---------- Great circles (famous lines, synchronic candidates) ----------
+
+const rad = d => d * Math.PI / 180;
+
+/** Signed distance (m) from p to the great circle through a with initial bearing brg. */
+export function crossTrack(p, a, brg) {
+  const d13 = distance(a, p) / EARTH_RADIUS;
+  const t13 = rad(bearing(a, p)), t12 = rad(brg);
+  return Math.asin(Math.sin(d13) * Math.sin(t13 - t12)) * EARTH_RADIUS;
+}
+
+/** Distance (m) from p to a path of great-circle segments, and the nearest segment. */
+export function distanceToPath(p, sites) {
+  let best = { dist: Infinity, seg: -1 };
+  for (let i = 0; i < sites.length - 1; i++) {
+    const a = sites[i], b = sites[i + 1];
+    const brg = bearing(a, b);
+    const along = Math.acos(Math.max(-1, Math.min(1, Math.cos(distance(a, p) / EARTH_RADIUS) / Math.cos(crossTrack(p, a, brg) / EARTH_RADIUS)))) * EARTH_RADIUS;
+    const dAB = distance(a, b);
+    const ahead = Math.cos(rad(bearing(a, p) - brg)) >= 0;
+    const d = ahead && along <= dAB ? Math.abs(crossTrack(p, a, brg)) : Math.min(distance(p, a), distance(p, b));
+    if (d < best.dist) best = { dist: d, seg: i };
+  }
+  return best;
+}
+
+/** Points along the great circle a→b, for drawing (MapLibre draws straight in Mercator). */
+export function greatCirclePath(a, b, step = 20000) {
+  const d = distance(a, b);
+  const n = Math.max(1, Math.ceil(d / step));
+  const out = [a];
+  // Re-aim from each new point so the path stays on the great circle.
+  let cur = a;
+  for (let i = 1; i < n; i++) {
+    const next = destination(cur, bearing(cur, b), d / n);
+    out.push(next);
+    cur = next;
+  }
+  out.push(b);
+  return out;
+}
+
+/** Damanhur's Hall of Spheres (Temples of Humankind, Valchiusella, Italy). */
+export const DAMANHUR = { name: 'Damanhur, Hall of Spheres', lat: 45.417859, lng: 7.747246 };
+
+/**
+ * Famous claimed lines. Coordinates are the sites themselves (to about 100 m);
+ * the lines are drawn through them as believers describe them.
+ */
+export const FAMOUS_LINES = [
+  {
+    id: 'st-michael', type: 'famous', claim: 'claimed',
+    name: 'Saint Michael’s line (the “Sword of St Michael”)',
+    note: 'Seven sanctuaries of the Archangel Michael said to lie on one straight line from Ireland to Israel, also linked to the Apollo–Athena axis. A best fit misses the sites by 14 km on average and up to 42 km (Amendola), so it is a rough line, not an exact one.',
+    source: 'https://en.wikipedia.org/wiki/Saint_Michael%27s_line',
+    sites: [
+      { name: 'Skellig Michael', lat: 51.7720, lng: -10.5390 },
+      { name: 'St Michael’s Mount', lat: 50.1169, lng: -5.4777 },
+      { name: 'Mont-Saint-Michel', lat: 48.6361, lng: -1.5115 },
+      { name: 'Sacra di San Michele', lat: 45.0978, lng: 7.3434 },
+      { name: 'Monte Sant’Angelo', lat: 41.7077, lng: 15.9549 },
+      { name: 'Panormitis Monastery, Symi', lat: 36.5506, lng: 27.8420 },
+      { name: 'Stella Maris Monastery, Haifa', lat: 32.8270, lng: 34.9706 },
+    ],
+  },
+  {
+    id: 'michael-mary', type: 'famous', claim: 'claimed',
+    name: 'St Michael (Michael and Mary) ley line, England',
+    note: 'The best-known English ley line, popularised by John Michell (1969) and dowsed by Miller and Broadhurst as two winding “Michael” and “Mary” currents. Drawn here as the straight axis through its main sites; no evidence shows it was planned.',
+    source: 'https://en.wikipedia.org/wiki/Saint_Michael%27s_line',
+    sites: [
+      { name: 'St Michael’s Mount', lat: 50.1169, lng: -5.4777 },
+      { name: 'Brentor, St Michael de Rupe', lat: 50.6011, lng: -4.1650 },
+      { name: 'Burrow Mump', lat: 51.0608, lng: -2.9181 },
+      { name: 'Glastonbury Tor', lat: 51.1441, lng: -2.6986 },
+      { name: 'Avebury', lat: 51.4286, lng: -1.8544 },
+      { name: 'Bury St Edmunds Abbey', lat: 52.2440, lng: 0.7177 },
+      { name: 'Hopton-on-Sea', lat: 52.5390, lng: 1.7290 },
+    ],
+  },
+];
+
+/** Famous lines as MysticLines, with how far each is from the pin. */
+export function famousLines(origin) {
+  return FAMOUS_LINES.map(f => {
+    const near = distanceToPath(origin, f.sites);
+    let path = [];
+    for (let i = 0; i < f.sites.length - 1; i++) path = path.concat(greatCirclePath(f.sites[i], f.sites[i + 1]).slice(i ? 1 : 0));
+    return { ...f, path, members: [], distanceFromPin: Math.round(near.dist), stats: { sites: f.sites.length } };
+  }).sort((a, b) => a.distanceFromPin - b.distanceFromPin);
+}
+
+/**
+ * Candidate synchronic lines. Damanhur teaches that three (some texts say
+ * four) synchronic lines meet under its Hall of Spheres, but it publishes no
+ * routes. As a first, plainly computed guess, take great circles leaving the
+ * Hall and keep those that pass within `tolerance` metres of the most sacred
+ * sites near the pin. At most `max` candidates, at least `minSites` sites each.
+ */
+export function synchronicCandidates(places, origin, radius, { tolerance = 150, minSites = 3, max = 3 } = {}) {
+  const pts = places.filter(p => p.lineWeight >= 2);
+  const dPin = distance(DAMANHUR, origin);
+  if (dPin < 2000) return { lines: [], dPin, note: 'You are at Damanhur itself: every line from the Hall passes here.' };
+  const cands = pts.map(p => {
+    const brg = bearing(DAMANHUR, p);
+    const members = pts.filter(q => Math.abs(crossTrack(q, DAMANHUR, brg)) <= tolerance);
+    return { brg, members };
+  }).filter(c => c.members.length >= minSites);
+  cands.sort((a, b) => b.members.length - a.members.length);
+  const chosen = [];
+  for (const c of cands) {
+    if (chosen.some(o => c.members.some(m => o.members.includes(m)))) continue;
+    // Refine the bearing to the members' mean.
+    const brg = c.members.reduce((s, m) => s + bearing(DAMANHUR, m), 0) / c.members.length;
+    chosen.push({ ...c, brg });
+    if (chosen.length >= max) break;
+  }
+  const lines = chosen.map((c, i) => {
+    // Draw the line from the Hall to just past the far side of the area.
+    const end = destination(DAMANHUR, c.brg, dPin + radius * 1.2);
+    return {
+      id: `sync-${i + 1}`, type: 'synchronic', claim: 'computed',
+      name: `Synchronic line candidate ${i + 1}: ${c.members.length} sites`,
+      path: greatCirclePath(DAMANHUR, end, 25000),
+      members: c.members.map(m => m.id),
+      sites: c.members.map(m => ({ id: m.id, name: m.name, label: m.label })),
+      stats: { sites: c.members.length, bearing: Math.round(c.brg * 10) / 10, fromDamanhur: Math.round(dPin), tolerance },
+    };
+  });
+  return { lines, dPin };
+}
+
+/** The whole layer for a pin: places plus all three kinds of line. */
+export async function loadMystic(origin, radius, { signal, onSlow } = {}) {
+  const r = mysticRadius(radius);
+  const wd = wikidataSacred(origin, r, { signal }).catch(() => null);
+  const data = await overpass(mysticQuery(origin, r), { signal, onSlow, near: origin });
+  const { places: osm, markers } = toMysticPlaces(data.elements, origin);
+  const wdPlaces = await wd;
+  const places = mergePlaces(osm.filter(p => p.distance <= r * 1.05), wdPlaces || []).filter(p => p.distance <= r * 1.05);
+  const near = markers.filter(m => m.distance <= r * 1.05);
+  const ley = leyLines(places, near, origin, r);
+  const sync = synchronicCandidates(places, origin, r);
+  return { radius: r, places, markers: near, ley, synchronic: sync, famous: famousLines(origin), wikidata: wdPlaces != null };
+}

@@ -80,6 +80,15 @@ export function subjectSize(place) {
     building: { size: 25, axis: 'width' },
     attraction: { size: 25, axis: 'width' },
     town: { size: 600, axis: 'width' },
+    megalith: { size: 3, axis: 'height' },
+    mound: { size: 25, axis: 'width' },
+    ancient: { size: 60, axis: 'width' },
+    holywell: { size: 4, axis: 'width' },
+    shrine: { size: 3, axis: 'height' },
+    sacred: { size: 15, axis: 'height' },
+    myth: { size: 40, axis: 'width' },
+    energy: { size: 30, axis: 'width' },
+    curiosity: { size: 10, axis: 'width' },
   };
   const d = defaults[kind] || defaults.attraction;
   if (height && d.axis === 'height') return { size: height, axis: 'height', source: 'mapped height' };

@@ -109,6 +109,38 @@ const BY_KIND = {
     ['Leading lines into the water', 'Low over a pier, breakwater or rocks so they run toward the horizon.', S.landscape],
     ['Boats and reflections', 'Calm water at dawn mirrors boats and facades; zoom to 70–150 mm for clean shapes.', S.compress],
   ],
+  megalith: [
+    ['Stones under the stars', 'Come back after blue hour: stones in the foreground, the Milky Way or star trails behind. Light-paint the stone softly with a torch for a second.', 'Tripod, 18 mm, f/4–5.6, ISO 3200–6400, 15–20 s; or 30 s × many frames for trails'],
+    ['Low sun, deep texture', 'At sunrise or sunset get low so the stone rises above the horizon and side light rakes across its surface.', S.landscape],
+  ],
+  mound: [
+    ['Shape of the mound', 'Mounds read best in very low side light or a thin mist; shoot from a little higher ground at 50–100 mm.', S.compress],
+  ],
+  ancient: [
+    ['Ancient site in its landscape', 'Step well back and show how the site sits on the hill or by the water; people for scale.', S.landscape],
+    ['Fog and first light', 'Old hillforts and walls look their age on misty mornings; arrive before sunrise.', S.landscape],
+  ],
+  holywell: [
+    ['Offerings and water', 'Ribbons, coins, candles and the water surface: zoom in close and keep it respectful.', S.detail],
+    ['Silky spring water', 'A 1–2 s exposure turns the flowing spring into silk; keep the stonework sharp.', S.water],
+  ],
+  shrine: [
+    ['Shrine on the old road', 'Frame the shrine with the path or crossroads it guards, at 24–35 mm.', S.landscape],
+    ['Candle at dusk', 'If a candle burns inside, wait for blue hour so it glows against the sky.', S.blue],
+  ],
+  sacred: [
+    ['Rays through the trees', 'Morning mist plus low sun gives light rays in groves; shoot toward the sun with the trunk blocking its disc.', S.silhouette],
+    ['The place, quiet and empty', 'Wide and simple; let the space feel still. Come early to avoid people.', S.landscape],
+  ],
+  myth: [
+    ['Tell the legend', 'A place named for a god, fairy or witch: show the feature the story belongs to (the peak, cave, spring or rock) with mood: mist, storm light or blue hour.', S.landscape],
+  ],
+  energy: [
+    ['Long exposure for the “energy”', 'Clouds or water streaking across a still place sells the feeling; 30 s or more with an ND filter.', S.water],
+  ],
+  curiosity: [
+    ['Scale and mystery', 'Put a person small next to the stone, arch or cave mouth; shoot from low for drama.', S.landscape],
+  ],
   town: [
     ['Town panorama', 'From the high ground, overlapping frames at 35 mm, stitched later.', S.landscape],
     ['Rooftops compressed', 'At 120–150 mm, stack roofs, towers and hills into layers.', S.compress],

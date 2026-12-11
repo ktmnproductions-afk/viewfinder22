@@ -12,6 +12,20 @@ const P = {
   rooftop: '<path d="M8 21V9l4-4 4 4v12M8 13h8M12 2v3"/><path d="M17 6l3-3M20 3h-3M20 3v3"/>',
   gem: '<path d="M6 4h12l3 5-9 11L3 9z"/><path d="M3 9h18M9 4l3 16 3-16"/>',
   long: '<circle cx="12" cy="13" r="7"/><path d="M12 13V9M10 3h4M2 20c3-2 5 2 8 0s5 2 8 0 3 0 4 0"/>',
+  // Energy & myth layer (loads on request)
+  megalith: '<path d="M3 7.5h18l-1.5 3h-15z"/><path d="M7 10.5V20M17 10.5V20M3 20h18"/>',
+  mound: '<path d="M2 19c2.5-7 17.5-7 20 0z"/><path d="M12 12.5V7M10 9h4"/>',
+  ancient: '<path d="M4 20h16"/><path d="M6 20v-8l2-2 2 2v8M14 20v-5l2-2 2 2v5"/><path d="M3 6c3-2 6 2 9 0s6-2 9 0"/>',
+  holywell: '<path d="M12 3s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11z"/><path d="M12 11v6M9.5 13.5h5"/>',
+  shrine: '<path d="M6 10l6-6 6 6M8 10v6h8v-6"/><path d="M12 16v5M9 21h6M12 11.5v2.5"/>',
+  sacred: '<circle cx="12" cy="9" r="4.5"/><path d="M12 13.5V21M9 21h6M12 1.8v1.4M4.6 3.9l1 1M19.4 3.9l-1 1M2.5 9h1.4M20.1 9h1.4"/>',
+  myth: '<path d="M15.5 3.5a8 8 0 1 0 5 13 6.5 6.5 0 0 1-5-13z"/><path d="M7 4.5l.7 1.6 1.6.7-1.6.7L7 9.1l-.7-1.6-1.6-.7 1.6-.7z"/>',
+  energy: '<path d="M12 12a1 1 0 0 1 2 0 2 2 0 0 1-4 0 3 3 0 0 1 6 0 4 4 0 0 1-8 0 5 5 0 0 1 10 0 6 6 0 0 1-12 0"/>',
+  curiosity: '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
+  ley: '<path d="M3 21L21 3"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="5.5" r="2"/>',
+  synchronic: '<path d="M2 8c4-4 8 4 12 0s6-2 8 0M2 16c4 4 8-4 12 0s6 2 8 0"/><circle cx="12" cy="12" r="2"/>',
+  famous: '<path d="M20 4L9.5 14.5M20 4h-4.5M20 4v4.5M6.5 11.5l6 6M4 20l3.8-3.8"/>',
+  mystic: '<path d="M12 2l2.4 6.6L21 9.5l-5.2 4.3L17.6 21 12 17.2 6.4 21l1.8-7.2L3 9.5l6.6-.9z"/>',
   pin: '<path d="M12 21s7-6.2 7-12A7 7 0 0 0 5 9c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>',
 };
 

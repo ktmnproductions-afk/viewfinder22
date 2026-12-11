@@ -86,6 +86,7 @@
           <button role="tab" id="tab-shoot" aria-controls="panel-shoot" aria-selected="true">Shoot <span class="count" id="shootCount">…</span></button>
           <button role="tab" id="tab-park" aria-controls="panel-park" aria-selected="false" tabindex="-1">Park <span class="count" id="parkCount">…</span></button>
           <button role="tab" id="tab-views" aria-controls="panel-views" aria-selected="false" tabindex="-1">Views of here <span class="count" id="viewsCount">…</span></button>
+          <button role="tab" id="tab-mystic" aria-controls="panel-mystic" aria-selected="false" tabindex="-1">Energy &amp; myth <span class="count" id="mysticCount" hidden></span></button>
         </div>
 
         <div role="tabpanel" id="panel-shoot" aria-labelledby="tab-shoot">
@@ -99,6 +100,15 @@
         <div role="tabpanel" id="panel-views" aria-labelledby="tab-views" hidden>
           <p class="muted">Spots around this place with a view back onto it: viewpoints, high ground, piers and bridges, checked for a terrain sightline. They are numbered on the map as camera pins.</p>
           <div id="townViews" class="list" aria-live="polite"></div>
+        </div>
+        <div role="tabpanel" id="panel-mystic" aria-labelledby="tab-mystic" hidden>
+          <div id="mysticIntro">
+            <p class="muted">Energy places, ley lines, Damanhur's synchronic lines, holy wells, standing stones, shrines, folklore names and odd places. These are traditions and beliefs, labelled as <b>traditional</b>, <b>claimed</b> or <b>computed</b>, not facts.</p>
+            <button id="mysticBtn" class="primary wide" type="button">Find energy places and lines</button>
+            <p class="small-print muted">Loads only when you ask, so it never slows down the first results. Once on, it also loads for your next pins, after everything else.</p>
+          </div>
+          <div class="chips" id="mysticChips" role="group" aria-label="Filter energy and myth places" hidden></div>
+          <div id="mysticBody" aria-live="polite"></div>
         </div>
       </section>
 

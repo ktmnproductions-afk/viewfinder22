@@ -212,3 +212,35 @@ details.more summary { cursor: pointer; color: var(--lime); font-size: 12px; mar
 .mk-dot.nature { background: var(--nature); } .mk-dot.long { background: var(--long); } .mk-dot.reflection { background: var(--reflection); }
 .mk-dot.lines { background: var(--lines); } .mk-dot.rooftop { background: var(--rooftop); } .mk-dot.gem { background: var(--gem); }
 .mk-dot.free { background: var(--parking); border-radius: 5px; } .mk-dot.camera { background: var(--camera); color: #fff; }
+
+/* Energy & myth layer (loads on request). */
+:root {
+  --megalith: #d8c9a3; --mound: #c9a77c; --ancient: #e0b98f; --holywell: #8fe3dc; --shrine: #ffb3c7;
+  --sacred: #a6e38f; --myth: #d4b3ff; --energy: #e58cff; --curiosity: #ffd29a;
+  --line-ley: #e58cff; --line-synchronic: #5fe0d0; --line-famous: #ffd76e;
+}
+.tabs { overflow-x: auto; scrollbar-width: none; }
+.tabs [role=tab] { flex: none; white-space: nowrap; }
+.badge.megalith, .mk.megalith, .mk-dot.megalith { background: var(--megalith); }
+.badge.mound, .mk.mound, .mk-dot.mound { background: var(--mound); }
+.badge.ancient, .mk.ancient, .mk-dot.ancient { background: var(--ancient); }
+.badge.holywell, .mk.holywell, .mk-dot.holywell { background: var(--holywell); }
+.badge.shrine, .mk.shrine, .mk-dot.shrine { background: var(--shrine); }
+.badge.sacred, .mk.sacred, .mk-dot.sacred { background: var(--sacred); }
+.badge.myth, .mk.myth, .mk-dot.myth { background: var(--myth); }
+.badge.energy, .mk.energy, .mk-dot.energy { background: var(--energy); }
+.badge.curiosity, .mk.curiosity, .mk-dot.curiosity { background: var(--curiosity); }
+.badge.line-ley, .mk-dot.line-ley { background: var(--line-ley); }
+.badge.line-synchronic, .mk-dot.line-synchronic { background: var(--line-synchronic); }
+.badge.line-famous, .mk-dot.line-famous { background: var(--line-famous); }
+.mk.mystic { border-radius: 50% 6px 50% 6px; }
+.claim { display: inline-block; font: 600 10px var(--font); letter-spacing: .03em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; }
+.claim.claimed { color: var(--energy); border-color: rgba(229, 140, 255, .45); }
+.claim.computed { color: var(--line-synchronic); border-color: rgba(95, 224, 208, .45); }
+.claim.traditional { color: var(--megalith); border-color: rgba(216, 201, 163, .45); }
+.src { font-size: 11px; color: var(--muted); }
+.mystic-lines h3 { margin-top: var(--space-4); display: flex; align-items: center; gap: 6px; }
+.mystic-lines h3:first-child { margin-top: 0; }
+.line-item.active { border-color: var(--lime); }
+.line-item .links { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: 4px; }
+ul.sites { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }

@@ -42,6 +42,22 @@ const PARKING = [
   { type: 'node', id: 304, ...off(0.0030, 0.0030), tags: { amenity: 'parking', fee: 'no' } },
 ];
 
+// Energy & myth layer: four sites on one straight line (a ley-style alignment),
+// plus places that are not on it.
+const along = (i) => off(0.004 * i, 0.003 * i);
+const MYSTIC = [
+  { type: 'node', id: 401, ...along(-2), tags: { historic: 'archaeological_site', archaeological_site: 'megalith', megalith_type: 'menhir', name: 'Old menhir' } },
+  { type: 'node', id: 402, ...along(-1), tags: { natural: 'spring', name: 'Sveti Ivan spring' } },
+  { type: 'node', id: 403, ...along(1), tags: { natural: 'peak', name: 'Signal hill' } },
+  { type: 'node', id: 404, ...along(3), tags: { historic: 'church', name: 'Old chapel' } },
+  { type: 'node', id: 405, ...off(-0.02, 0.03), tags: { natural: 'peak', name: 'Perun' } },
+  { type: 'node', id: 406, ...off(0.015, -0.025), tags: { natural: 'cave_entrance', name: 'Vilina špilja' } },
+  { type: 'node', id: 407, ...off(-0.01, -0.01), tags: { historic: 'wayside_shrine', name: 'Crossroads shrine' } },
+];
+const SPARQL = { results: { bindings: [
+  { item: { value: 'http://www.wikidata.org/entity/Q999001' }, itemLabel: { value: 'Gradina hillfort' }, loc: { value: `Point(${PIN.lng - 0.03} ${PIN.lat + 0.02})` }, classLabel: { value: 'hillfort' } },
+] } };
+
 function vantageReply(body) {
   // Put a short footpath through every sample point, and one viewpoint.
   const els = [];
@@ -66,7 +82,7 @@ const forecastHours = () => {
   return { utc_offset_seconds: 3600, timezone: 'Europe/Zagreb', hourly: { time, cloud_cover: cloud, precipitation_probability: rain, wind_speed_10m: wind } };
 };
 
-const stats = { overpass: 0, area: 0 };
+const stats = { overpass: 0, area: 0, mystic: 0, sparql: 0 };
 async function routeAll(context) {
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, async route => {
     const url = route.request().url();
@@ -81,6 +97,7 @@ async function routeAll(context) {
         const mark = part => ({ type: 'photoscout', id: 1, tags: { part } });
         return json(route, { elements: [...SUBJECTS, mark('layers'), ...LAYERS, mark('parking'), ...PARKING] });
       }
+      if (body.includes('pilgrimage=yes')) { stats.mystic++; return json(route, { elements: MYSTIC }); }
       if (body.includes('amenity=parking')) return json(route, { elements: PARKING });
       if (body.includes('tower:type')) return json(route, { elements: LAYERS });
       if (body.includes('out geom')) return json(route, vantageReply(body));
@@ -93,6 +110,7 @@ async function routeAll(context) {
       return json(route, { elevation: Array.from({ length: n }, () => 10) });
     }
     if (url.includes('open-meteo.com/v1/forecast')) return json(route, forecastHours());
+    if (url.includes('query.wikidata.org/sparql')) { stats.sparql++; return json(route, SPARQL); }
     if (url.includes('wikidata.org')) return json(route, { entities: { Q1: { sitelinks: { enwiki: { title: 'Trsat Castle' } } } } });
     if (url.includes('wikipedia.org/api/rest_v1')) return json(route, { title: 'Trsat Castle', extract: 'A 13th-century castle above Rijeka, rebuilt by Laval Nugent in the 19th century.', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Trsat_Castle' } } });
     if (url.includes('commons.wikimedia.org') && url.includes('list=geosearch')) {
@@ -215,6 +233,30 @@ try {
   check('views of the place still listed', (await page.$$eval('#townViews .vantage', e => e.length)) >= 3);
   check('camera pins back on the map', (await page.$$eval('.mk.camera', e => e.length)) >= 3);
   await page.screenshot({ path: `${shots}/4-views-of-here.png` });
+
+  // Energy & myth: nothing loads until asked, then one request finds places and lines.
+  check('energy & myth does not load on its own', stats.mystic === 0 && stats.sparql === 0 && (await page.$$eval('.mk.mystic', e => e.length)) === 0, `${stats.mystic} requests`);
+  await page.click('#tab-mystic');
+  await page.click('#mysticBtn');
+  await page.waitForSelector('#mysticBody [data-mystic]', { timeout: 20000 });
+  check('energy & myth: one map data request on request', stats.mystic === 1 && stats.sparql === 1, `${stats.mystic} Overpass, ${stats.sparql} Wikidata`);
+  const mNames = await page.$$eval('#mysticBody [data-mystic] .title', els => els.map(e => e.textContent));
+  check('energy & myth places listed', ['Old menhir', 'Sveti Ivan spring', 'Perun', 'Vilina špilja', 'Crossroads shrine', 'Gradina hillfort'].every(n => mNames.includes(n)) && !mNames.includes('Signal hill'), mNames.join(', '));
+  check('every place is labelled traditional or claimed', (await page.$$eval('#mysticBody [data-mystic] .claim', e => e.length)) === mNames.length);
+  const lineText = await page.textContent('#mysticBody .mystic-lines');
+  check('ley-style alignment found through the four sites', /Alignment 1: 4 sites/.test(lineText), lineText.slice(0, 120));
+  check('famous claimed line with distance', /Saint Michael’s line/.test(lineText) && /\d+ km from your pin/.test(lineText));
+  check('synchronic lines explained', /Damanhur/.test(lineText));
+  const mPins = await page.$$eval('.mk.mystic', e => e.length);
+  check('energy & myth pins on the map, each with its icon', mPins === mNames.length && (await page.$$eval('.mk.mystic svg', e => e.length)) === mPins, `${mPins} pins`);
+  check('lines drawn on the map', await page.evaluate(() => window.photoScout.map.getSource('mystic-lines').serialize().data.features.length >= 3));
+  await page.click('#mysticBody [data-show-line="ley-1"]');
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${shots}/5-energy-myth.png` });
+  await page.click('#mysticBody [data-mystic="node/401"]');
+  check('energy place detail says where the claim comes from', /Traditional/.test(await page.textContent('.layer-notes')) && /Alignment 1/.test(await page.textContent('.layer-notes')));
+  await page.click('#backBtn');
+  check('energy & myth pins stay after going back', (await page.$$eval('.mk.mystic', e => e.length)) === mPins);
 
   await page.click('#savedBtn');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#exportGpx')]);
