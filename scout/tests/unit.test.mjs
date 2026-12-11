@@ -9,7 +9,7 @@ import { classify, toSubjects, parkingFee, toParking } from '../js/places.js';
 import { distanceBand, candidatesFrom, lineOfSight } from '../js/vantage.js';
 import { toLayerItems, straightness, markHiddenGems } from '../js/layers.js';
 import { ideasFor } from '../js/ideas.js';
-import { classifyMystic, toMysticPlaces, detectAlignments, chanceAlignments, synchronicCandidates, famousLines, crossTrack, mysticQuery, toWikidataPlaces, mergePlaces, DAMANHUR } from '../js/mystic.js';
+import { uniqueSites, classifyMystic, toMysticPlaces, detectAlignments, chanceAlignments, synchronicCandidates, famousLines, crossTrack, mysticQuery, toWikidataPlaces, mergePlaces, DAMANHUR } from '../js/mystic.js';
 import { areaQuery } from '../js/scan.js';
 
 const rijeka = { lat: 45.3271, lng: 14.4422 };
@@ -331,4 +331,11 @@ test('mystic: Wikidata places merge without duplicates', () => {
   assert.equal(wd[1].name, 'holy well');
   const osm = [{ id: 'node/1', kind: 'megalith', lat: 45.33, lng: 14.45, tags: { wikidata: 'Q5' }, score: 50, distance: 1 }];
   assert.equal(mergePlaces(osm, wd).length, 2);
+});
+
+test('mystic: a feature mapped in many pieces counts as one site', () => {
+  const wall = [0, 1, 2, 3, 4].map(i => ({ ...destination(rijeka, 90, i * 300), tags: { name: 'Rimski zid' }, lineWeight: 2 }));
+  const other = { ...destination(rijeka, 90, 5000), tags: { name: 'Rimski zid' }, lineWeight: 2 };
+  assert.equal(uniqueSites([...wall, other]).length, 2);
+  assert.equal(detectAlignments(uniqueSites(wall), rijeka, { minPoints: 4 }).length, 0);
 });

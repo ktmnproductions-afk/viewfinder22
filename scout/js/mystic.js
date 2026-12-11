@@ -296,10 +296,24 @@ export function chanceAlignments(pts, origin, radius, opts = {}, trials = 3) {
   return total / trials;
 }
 
+/**
+ * One site per named place: a Roman wall or a long ridge mapped in many
+ * pieces with the same name would otherwise line up with itself.
+ */
+export function uniqueSites(list, within = 2000) {
+  const out = [];
+  for (const p of list) {
+    const n = p.tags?.name?.trim().toLowerCase();
+    if (n && out.some(q => q.tags?.name?.trim().toLowerCase() === n && distance(p, q) < within)) continue;
+    out.push(p);
+  }
+  return out;
+}
+
 /** Ley-style lines through the area's sites, as MysticLines. */
 export function leyLines(places, markers, origin, radius) {
   // Keep the work bounded (the test is n³): sacred places first, then markers.
-  const pool = [...places.filter(p => p.kind !== 'curiosity'), ...markers].slice(0, 220);
+  const pool = uniqueSites([...places.filter(p => p.kind !== 'curiosity'), ...markers]).slice(0, 220);
   const opts = { minPoints: 4, minLength: Math.min(3000, radius / 3), tolerance: Math.max(40, Math.min(90, radius / 150)) };
   const lines = detectAlignments(pool, origin, opts);
   const chance = chanceAlignments(pool, origin, radius, opts);
@@ -422,7 +436,7 @@ export function famousLines(origin) {
  * sites near the pin. At most `max` candidates, at least `minSites` sites each.
  */
 export function synchronicCandidates(places, origin, radius, { tolerance = 150, minSites = 3, max = 3 } = {}) {
-  const pts = places.filter(p => p.lineWeight >= 2);
+  const pts = uniqueSites(places.filter(p => p.lineWeight >= 2));
   const dPin = distance(DAMANHUR, origin);
   if (dPin < 2000) return { lines: [], dPin, note: 'You are at Damanhur itself: every line from the Hall passes here.' };
   const cands = pts.map(p => {

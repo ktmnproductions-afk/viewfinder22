@@ -66,6 +66,12 @@ try {
   await page.click('#tab-mystic');
   await page.click('#mysticBtn');
   await page.waitForSelector('#mysticBody [data-mystic], #mysticBody .error, #mysticBody .empty', { timeout: 120000 });
+  if (await page.$('#mysticBody [data-retry]')) {
+    console.log('Energy & myth failed once; pressing Try again, as a user would.');
+    await page.waitForTimeout(15000);
+    await page.click('#mysticBody [data-retry]');
+    await page.waitForSelector('#mysticBody [data-mystic], #mysticBody .error, #mysticBody .empty', { timeout: 120000 });
+  }
   const mystic = await page.$$eval('#mysticBody [data-mystic] .title', els => els.map(e => e.textContent));
   const lines = await page.$$eval('#mysticBody .line-item .title', els => els.map(e => e.textContent));
   if (!mystic.length) console.log(`Energy & myth panel shows: ${(await page.textContent('#mysticBody')).replace(/\s+/g, ' ').slice(0, 400)}`);
