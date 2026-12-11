@@ -1,0 +1,49 @@
+name: Kastav screenshot (temporary)
+on:
+  push:
+    branches: ["claude/kastav-screenshot"]
+    paths: [".github/workflows/scout-shot.yml"]
+permissions:
+  contents: write
+jobs:
+  shot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: npm install --no-save playwright-core@1
+      - name: Wait for the Pages deploy of the new code
+        run: |
+          for i in $(seq 1 40); do
+            curl -s https://ktmnproductions-afk.github.io/viewfinder22/scout/js/scan.js | grep -q areaQuery && break
+            sleep 15
+          done
+      - name: Screenshot the live app at Kastav
+        env: { CHROME_PATH: /usr/bin/google-chrome }
+        run: |
+          cat > shot.mjs <<'JS'
+          import { chromium } from 'playwright-core';
+          const b = await chromium.launch({ executablePath: process.env.CHROME_PATH, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] });
+          const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
+          const t0 = Date.now();
+          await p.goto('https://ktmnproductions-afk.github.io/viewfinder22/scout/?v=' + Date.now() + '#@45.37302,14.34902,15&r=2000');
+          await p.waitForSelector('#shootList .item, #shootList .error, #shootList .empty', { timeout: 90000 });
+          console.log('Shoot list ready in', Date.now() - t0, 'ms');
+          console.log(await p.$$eval('#shootList .item .title', e => e.slice(0, 10).map(x => x.textContent).join(' | ')));
+          console.log('errors:', await p.$eval('#shootList', e => e.querySelector('.error')?.textContent || 'none'));
+          await p.waitForTimeout(4000);
+          await p.screenshot({ path: 'kastav-shoot.png' });
+          await p.click('#tab-park');
+          await p.waitForTimeout(1500);
+          console.log(await p.$$eval('#parkList .item', e => e.length), 'car parks');
+          await p.screenshot({ path: 'kastav-park.png' });
+          await b.close();
+          JS
+          node shot.mjs
+      - name: Save screenshots to this branch
+        if: always()
+        run: |
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git add -f kastav-*.png && git commit -m "screenshots" && git push
