@@ -285,7 +285,7 @@ test('mystic: classification says what each place is', () => {
 test('mystic: its request is separate from the pin scan', () => {
   assert.ok(!areaQuery(rijeka, 2000).includes('pilgrimage'));
   const q = mysticQuery(rijeka, 2000);
-  assert.ok(q.includes('[pilgrimage]') && q.includes('Perun'));
+  assert.ok(q.includes('place_of_worship') && q.includes('Perun'));
 });
 
 test('mystic: ley-style alignments are found, and random points give a chance baseline', () => {

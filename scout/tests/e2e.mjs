@@ -97,7 +97,7 @@ async function routeAll(context) {
         const mark = part => ({ type: 'photoscout', id: 1, tags: { part } });
         return json(route, { elements: [...SUBJECTS, mark('layers'), ...LAYERS, mark('parking'), ...PARKING] });
       }
-      if (body.includes('[pilgrimage]')) { stats.mystic++; return json(route, { elements: MYSTIC }); }
+      if (body.includes('node[natural~')) { stats.mystic++; return json(route, { elements: MYSTIC }); }
       if (body.includes('amenity=parking')) return json(route, { elements: PARKING });
       if (body.includes('tower:type')) return json(route, { elements: LAYERS });
       if (body.includes('out geom')) return json(route, vantageReply(body));

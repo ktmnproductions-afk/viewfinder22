@@ -13,7 +13,7 @@ import { icon, LAYERS } from './icons.js';
 import { lightPlan } from './vantage.js';
 import { horizontalFov } from './optics.js';
 import { distance, bearing } from './geo.js';
-import { loadMystic, MYSTIC_KINDS, MYSTIC_LINE_TYPES, CLAIM_LABEL } from './mystic.js';
+import { loadMystic, mysticRadius, MYSTIC_KINDS, MYSTIC_LINE_TYPES, CLAIM_LABEL } from './mystic.js';
 import { loadSaved, addSaved, removeSaved, toGPX, download, readHash, writeHash, mapsLink } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -844,7 +844,7 @@ function runMystic() {
   $('mysticBtn').hidden = true;
   $('mysticCount').hidden = false;
   $('mysticCount').textContent = '…';
-  $('mysticBody').innerHTML = `<div class="loading">Looking for sacred, odd and energy places within ${formatDistance(Math.max(5000, Math.min(15000, radius)))} and working out the lines…</div>`;
+  $('mysticBody').innerHTML = `<div class="loading">Looking for sacred, odd and energy places within ${formatDistance(mysticRadius(radius))} and working out the lines…</div>`;
   const onSlow = () => { const el = $('mysticBody').querySelector('.loading'); if (el) el.textContent = 'The first map data server is slow. Asking another one…'; };
   loadMystic(state.pin, radius, { signal, onSlow }).then(res => {
     if (signal.aborted) return;

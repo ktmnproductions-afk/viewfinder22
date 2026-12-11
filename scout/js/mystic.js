@@ -15,9 +15,11 @@ import { bboxOf } from './places.js';
 import { distance, bearing, destination, EARTH_RADIUS } from './geo.js';
 import { snapPoint } from './scan.js';
 
-export const MYSTIC_MIN_RADIUS = 5000;
-export const MYSTIC_MAX_RADIUS = 15000;
-export const mysticRadius = r => Math.max(MYSTIC_MIN_RADIUS, Math.min(MYSTIC_MAX_RADIUS, r));
+// Twice the pin's area (alignments need room), within limits that keep the
+// request inside what the free servers answer in time.
+export const MYSTIC_MIN_RADIUS = 4000;
+export const MYSTIC_MAX_RADIUS = 10000;
+export const mysticRadius = r => Math.max(MYSTIC_MIN_RADIUS, Math.min(MYSTIC_MAX_RADIUS, r * 2));
 
 /** Kinds of place, each with its own icon (icons.js uses the same ids). */
 export const MYSTIC_KINDS = {
@@ -57,32 +59,16 @@ out center tags qt 900;`;
 export function mysticFilters(p, radius) {
   const c = snapPoint(p);
   const b = `(${bboxOf(c, mysticRadius(radius) + 200)})`;
-  // Each filter starts from an indexed tag, so the server never runs a name
-  // regex over every element in the area (that took over 15 s at Rijeka and
-  // the fastest public server gives up at 15 s).
+  // Few filters, each starting from an indexed tag: every filter makes the
+  // server read the area again, and the fastest public server gives up at 15 s
+  // (20 filters took longer than that at Rijeka). The details are sorted out here.
   const f = [
-    `nwr[historic=archaeological_site]${b}`,
-    `nwr[historic~"^(menhir|standing_stone|stone|megalith|tomb|tumulus|wayside_shrine|holy_well|sacred_site|petroglyph|rune_stone|stone_circle|labyrinth)$"]${b}`,
-    `nwr[amenity=place_of_worship][place_of_worship]${b}`,
-    `nwr[amenity=place_of_worship][religion~"^(pagan|ethnic|spiritualist|druidism|shinto|wicca|unitarian_universalist|animism)$"]${b}`,
-    `nwr[amenity=place_of_worship][pilgrimage]${b}`,
-    `node[natural=spring][religion]${b}`,
-    `node[natural=spring][name]${b}`,
+    `nwr[historic~"^(archaeological_site|menhir|standing_stone|stone|megalith|tomb|tumulus|wayside_shrine|holy_well|sacred_site|petroglyph|rune_stone|stone_circle|labyrinth|castle|ruins|fort|church|chapel|monastery)$"]${b}`,
+    `nwr[amenity=place_of_worship]${b}`,
+    `node[natural~"^(spring|cave_entrance|stone|sinkhole|peak|arch)$"]${b}`,
     `node[natural=tree][name]${b}`,
-    `node[natural=tree][denotation=natural_monument]${b}`,
-    `node[natural=cave_entrance][name]${b}`,
-    `nwr[natural=arch]${b}`,
-    `node[natural=stone][name]${b}`,
-    `node[natural=sinkhole][name]${b}`,
-    `node[natural=peak][name]${b}`,
     `node[place~"^(locality|hamlet|isolated_dwelling)$"][name~"${FOLKLORE_NAMES}",i]${b}`,
     `nwr[tourism][name~"${FOLKLORE_NAMES}|${ENERGY_NAMES}",i]${b}`,
-    `nwr[leisure=park][name~"${ENERGY_NAMES}",i]${b}`,
-    // Watkins' "markers" for alignments: hilltops (above), castles and old churches.
-    // They are used for the lines only, not shown as pins.
-    `nwr[historic~"^(castle|ruins|fort|church|chapel|monastery)$"]${b}`,
-    `nwr[amenity=place_of_worship][historic]${b}`,
-    `nwr[amenity=place_of_worship][heritage]${b}`,
   ];
   return f;
 }
@@ -128,7 +114,7 @@ export function classifyMystic(t) {
     const what = { fortification: 'Hillfort', settlement: 'Ancient settlement', petroglyph: 'Rock carving', necropolis: 'Ancient cemetery', temple: 'Ancient temple', sanctuary: 'Ancient sanctuary' }[site] || (t.historic === 'petroglyph' ? 'Rock carving' : t.historic === 'labyrinth' ? 'Labyrinth' : 'Ancient site');
     return { kind: site === 'temple' || site === 'sanctuary' ? 'sacred' : 'ancient', label: what, why: 'An archaeological site. Ley hunters use old sites like this as markers.' };
   }
-  if (/^(cave_entrance|arch|stone|rock|sinkhole)$/.test(t.natural || '') || t.historic === 'stone') {
+  if ((/^(cave_entrance|stone|rock|sinkhole)$/.test(t.natural || '') && name) || t.natural === 'arch' || t.historic === 'stone') {
     const what = { cave_entrance: 'Cave', arch: 'Rock arch', stone: 'Odd stone', rock: 'Odd rock', sinkhole: 'Sinkhole' }[t.natural] || 'Notable stone';
     return { kind: 'curiosity', label: what, why: 'An odd natural place. Caves, arches and lone stones often carry legends.' };
   }
@@ -137,10 +123,11 @@ export function classifyMystic(t) {
 
 /** Hilltops, castles and old churches count as alignment markers. */
 function markerOf(t) {
-  if (t.natural === 'peak') return 'Hilltop';
+  if (t.natural === 'peak') return t.name ? 'Hilltop' : null;
   if (t.historic === 'castle' || t.historic === 'fort') return 'Castle';
   if (t.historic === 'ruins') return 'Ruins';
-  if (t.amenity === 'place_of_worship' || /^(church|chapel|monastery)$/.test(t.historic || '')) return 'Old church';
+  if (/^(church|chapel|monastery)$/.test(t.historic || '')) return 'Old church';
+  if (t.amenity === 'place_of_worship' && (t.historic || t.heritage || t.wikidata)) return 'Old church';
   return null;
 }
 
@@ -472,7 +459,7 @@ export async function loadMystic(origin, radius, { signal, onSlow } = {}) {
   const r = mysticRadius(radius);
   const wd = wikidataSacred(origin, r, { signal }).catch(() => null);
   // Asked for on purpose, so it may take longer than the pin scan's 30 s.
-  const data = await overpass(mysticQuery(origin, r), { signal, onSlow, near: origin, timeout: 50000, stagger: 12000 });
+  const data = await overpass(mysticQuery(origin, r), { signal, onSlow, near: origin, timeout: 45000, stagger: 10000 });
   const { places: osm, markers } = toMysticPlaces(data.elements, origin);
   const wdPlaces = await wd;
   const places = mergePlaces(osm.filter(p => p.distance <= r * 1.05), wdPlaces || []).filter(p => p.distance <= r * 1.05);
