@@ -24,7 +24,8 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 
 | File | What it does |
 |---|---|
-| `js/api.js` | Calls to Overpass (3 mirrors), Photon, Open-Meteo, Wikipedia/Wikidata and Commons, each with a deadline |
+| `js/api.js` | Calls to Overpass (4 public servers, at most 2 asked at once, refusing servers rested, replies cached on the device for 3 days), Photon, Open-Meteo, Wikipedia/Wikidata and Commons, each with a deadline |
+| `js/scan.js` | The one Overpass request per pin: sights, photo layers and parking together, split by marker elements |
 | `js/places.js` | Subject and parking queries, classification, photo score, free/paid/check-on-site |
 | `js/layers.js` | Reflections, leading lines (straightness ≥ 0.88), rooftops, hidden gems |
 | `js/vantage.js` | Camera positions: distance band from the zoom range, ring sampling, snapping to walkable ways, terrain sightline |

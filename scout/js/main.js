@@ -1,13 +1,14 @@
 // Photo Scout: user interface and map.
 import { searchPlaces, reverseGeocode, forecast, wikiSummary, commonsNearby } from './api.js';
-import { findSubjects, findParking, KIND_LABEL, FEE_LABEL } from './places.js';
+import { KIND_LABEL, FEE_LABEL } from './places.js';
+import { scanArea, farParking, needsFarParking } from './scan.js';
 import { findVantages, fovWedge } from './vantage.js';
 import { ideasFor } from './ideas.js';
 import { sunTimes, sunPosition } from './sun.js';
 import { destination, formatDistance, formatCoord, compass } from './geo.js';
 import { CAMERA } from './optics.js';
 import { parseShutter, ndTime, formatSeconds, ND_FILTERS, R50_MAX_TIMED, longExposureFor, windAdvice } from './longexposure.js';
-import { findLayerItems, photoDensity, markHiddenGems } from './layers.js';
+import { photoDensity, markHiddenGems } from './layers.js';
 import { icon, LAYERS } from './icons.js';
 import { lightPlan } from './vantage.js';
 import { horizontalFov } from './optics.js';
@@ -196,8 +197,8 @@ function toast(msg) {
 
 function friendlyError(err) {
   const m = String(err?.message || err);
-  if (/timeout|abort/i.test(m)) return 'The map data service took too long. Try a smaller area or try again in a minute.';
-  if (/429|rate/i.test(m)) return 'The free map data service is busy. Wait a minute and try again.';
+  if (/429|rate|banned|too many/i.test(m)) return 'The free map data servers are busy right now. Try again in a minute.';
+  if (/timeout|abort|timed out/i.test(m)) return 'The map data servers took too long to answer. Try again in a minute.';
   return `Could not load map data (${esc(m)}). Check your connection and try again.`;
 }
 
@@ -282,7 +283,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     renderLight();
   });
 
-  let mainDone = false, extraItems = null, failures = 0;
+  let extraItems = null;
   const mergeExtra = () => {
     if (!extraItems) return;
     for (const x of extraItems) {
@@ -294,36 +295,41 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     extraItems = null;
     state.subjects.sort((p, q) => q.score - p.score);
   };
-  const scanFailed = err => {
-    if (signal.aborted || ++failures < 2) return;
-    $('shootCount').textContent = '!';
-    $('shootList').innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
-    $('shootList').querySelector('[data-retry]').onclick = () => setPin(state.pin, { name, zoom: false });
+  const slowNote = () => {
+    const msg = 'The first map data server is slow. Asking another one…';
+    for (const id of ['shootList', 'parkList']) {
+      const el = $(id).querySelector('.loading');
+      if (el) el.textContent = msg;
+    }
   };
-  findSubjects(state.pin, radius, { signal }).then(list => {
+  const t0 = performance.now();
+  scanArea(state.pin, radius, { signal, onSlow: slowNote }).then(({ subjects, layerItems, parking }) => {
     if (signal.aborted) return;
-    mainDone = true;
-    state.subjects = list;
+    state.lastScanMs = Math.round(performance.now() - t0);
+    state.subjects = subjects;
+    extraItems = layerItems;
     mergeExtra();
     renderSubjects();
+    state.parking = parking;
+    renderParking();
     photoDensity(state.pin, radius, { signal }).then(photos => {
       if (!signal.aborted && markHiddenGems(state.subjects, photos)) renderSubjects();
     }).catch(() => {});
-  }).catch(err => { mainDone = true; scanFailed(err); if (state.subjects.length) renderSubjects(); });
-  findLayerItems(state.pin, radius, { signal }).then(items => {
-    if (signal.aborted) return;
-    extraItems = items;
-    if (mainDone || !state.subjects.length) { mergeExtra(); renderSubjects(); }
-  }).catch(scanFailed);
-
-  findParking(state.pin, { signal }).then(list => {
-    if (signal.aborted) return;
-    state.parking = list;
-    renderParking();
+    if (needsFarParking(parking)) {
+      farParking(state.pin, { signal }).then(list => {
+        if (signal.aborted || !list.length) return;
+        state.parking = list;
+        renderParking();
+      }).catch(() => { /* keep the near list */ });
+    }
   }).catch(err => {
     if (signal.aborted) return;
+    const retry = '<button class="ghost small" data-retry>Try again</button>';
+    $('shootCount').textContent = '!';
     $('parkCount').textContent = '!';
-    $('parkList').innerHTML = `<div class="error">${friendlyError(err)}</div>`;
+    $('shootList').innerHTML = `<div class="error">${friendlyError(err)} ${retry}</div>`;
+    $('parkList').innerHTML = `<div class="error">${friendlyError(err)} ${retry}</div>`;
+    document.querySelectorAll('#shootList [data-retry], #parkList [data-retry]').forEach(b => { b.onclick = () => setPin(state.pin, { name, zoom: false }); });
   });
 }
 

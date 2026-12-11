@@ -1,32 +1,40 @@
 // Finding and ranking things worth photographing, and parking, from OpenStreetMap.
-import { overpass } from './api.js';
 import { distance, bearing } from './geo.js';
 
-/** Overpass global bounding box for a circle: much faster than around() on big areas. */
-export function bboxHeader(p, radius) {
+/** South, west, north, east of the square around a circle. */
+export function bboxOf(p, radius) {
   const dLat = radius / 111320;
   const dLng = radius / (111320 * Math.cos(p.lat * Math.PI / 180));
   const f = n => n.toFixed(6);
-  return `[out:json][timeout:25][bbox:${f(p.lat - dLat)},${f(p.lng - dLng)},${f(p.lat + dLat)},${f(p.lng + dLng)}]`;
+  return `${f(p.lat - dLat)},${f(p.lng - dLng)},${f(p.lat + dLat)},${f(p.lng + dLng)}`;
 }
 
+/** Overpass global bounding box for a circle: much faster than around() on big areas. */
+export function bboxHeader(p, radius, timeout = 20) {
+  return `[out:json][timeout:${timeout}][bbox:${bboxOf(p, radius)}]`;
+}
+
+/** What counts as a photo subject, as Overpass filters (a bbox is added per query). */
+export const SUBJECT_FILTERS = [
+  'nwr[tourism~"^(attraction|viewpoint|artwork|museum)$"]',
+  'nwr[historic~"^(castle|fort|monument|memorial|ruins|archaeological_site|church|city_gate|tower|manor|palace|building|fountain|lighthouse|bridge|aqueduct|citywalls|ship|wayside_shrine|tomb)$"]',
+  'nwr[amenity=place_of_worship][name]',
+  'nwr[building~"^(cathedral|church|chapel|castle|palace|temple|mosque|synagogue)$"][name]',
+  'nwr[man_made~"^(lighthouse|tower|windmill|watermill|bridge)$"][name]',
+  'nwr[amenity=fountain][name]',
+  'nwr[heritage][name]',
+  'node[natural~"^(peak|hill|volcano|cave_entrance|arch|rock)$"][name]',
+  'nwr[waterway=waterfall]',
+  'nwr[natural=waterfall]',
+  'nwr[man_made~"^(pier|breakwater)$"][name]',
+  'nwr[natural=beach][name]',
+  'nwr[leisure=marina][name]',
+];
+
 export function subjectsQuery(p, radius) {
-  const a = '';
   return `${bboxHeader(p, radius)};
 (
-  nwr${a}[tourism~"^(attraction|viewpoint|artwork|museum)$"];
-  nwr${a}[historic~"^(castle|fort|monument|memorial|ruins|archaeological_site|church|city_gate|tower|manor|palace|building|fountain|lighthouse|bridge|aqueduct|citywalls|ship|wayside_shrine|tomb)$"];
-  nwr${a}[amenity=place_of_worship][name];
-  nwr${a}[building~"^(cathedral|church|chapel|castle|palace|temple|mosque|synagogue)$"][name];
-  nwr${a}[man_made~"^(lighthouse|tower|windmill|watermill|bridge)$"][name];
-  nwr${a}[amenity=fountain][name];
-  nwr${a}[heritage][name];
-  node${a}[natural~"^(peak|hill|volcano|cave_entrance|arch|rock)$"][name];
-  nwr${a}[waterway=waterfall];
-  nwr${a}[natural=waterfall];
-  nwr${a}[man_made~"^(pier|breakwater)$"][name];
-  nwr${a}[natural=beach][name];
-  nwr${a}[leisure=marina][name];
+  ${SUBJECT_FILTERS.join(';\n  ')};
 );
 out center tags qt 500;`;
 }
@@ -151,11 +159,6 @@ export function toSubjects(elements, origin) {
   return kept;
 }
 
-export async function findSubjects(origin, radius, { signal } = {}) {
-  const data = await overpass(subjectsQuery(origin, radius), { signal });
-  return toSubjects(data.elements, origin).filter(s => s.distance <= radius * 1.05);
-}
-
 /** Free / paid / check-on-site, from OSM fee and access tags. */
 export function parkingFee(tags) {
   const t = tags || {};
@@ -198,16 +201,6 @@ export function toParking(elements, origin) {
   out.sort((a, b) => a.distance - b.distance);
   // Nearest free first, then check-on-site, then paid; each group by distance.
   return out.sort((a, b) => (rank[a.fee] - rank[b.fee]) || ((a.customers ? 1 : 0) - (b.customers ? 1 : 0)) || (a.distance - b.distance));
-}
-
-export async function findParking(origin, { signal } = {}) {
-  let data = await overpass(parkingQuery(origin, 1500), { signal });
-  let list = toParking(data.elements, origin).filter(p => p.distance <= 1500);
-  if (list.filter(p => p.fee !== 'paid').length < 3) {
-    data = await overpass(parkingQuery(origin, 4000), { signal });
-    list = toParking(data.elements, origin).filter(p => p.distance <= 4000);
-  }
-  return list;
 }
 
 export const CATEGORY_LABEL = CATEGORY;
