@@ -256,8 +256,12 @@ export function detectAlignments(pts, origin, { minPoints = 4, minLength = 1500,
         if (cross <= tolerance) { members.push(m); err += cross; }
       }
       if (members.length < minPoints) continue;
+      // Pieces of one feature (a Roman wall mapped in sections, all called the
+      // same, or all unnamed with the same label) count once.
+      const distinct = new Set(members.map(m => pts[m].sig ?? m)).size;
+      if (distinct < minPoints) continue;
       const weight = members.reduce((s, m) => s + (pts[m].lineWeight || 1), 0);
-      const sacred = members.filter(m => (pts[m].lineWeight || 1) >= 2).length;
+      const sacred = new Set(members.filter(m => (pts[m].lineWeight || 1) >= 2).map(m => pts[m].sig ?? m)).size;
       if (weight < minWeight || sacred < minSacred) continue;
       // Ends of the line: the two members furthest apart along it.
       let lo = Infinity, hi = -Infinity, a = i, b = j;
@@ -266,11 +270,11 @@ export function detectAlignments(pts, origin, { minPoints = 4, minLength = 1500,
         if (t < lo) { lo = t; a = m; }
         if (t > hi) { hi = t; b = m; }
       }
-      found.push({ members, a, b, length: hi - lo, weight, sacred, meanError: err / members.length, angle: (Math.atan2(ux, uy) * 180 / Math.PI + 360) % 180 });
+      found.push({ members, distinct, a, b, length: hi - lo, weight, sacred, meanError: err / members.length, angle: (Math.atan2(ux, uy) * 180 / Math.PI + 360) % 180 });
     }
   }
   // Best first: more sites, more weight, tighter fit. Then drop near-duplicates.
-  found.sort((p, q) => q.sacred - p.sacred || q.members.length - p.members.length || q.weight - p.weight || p.meanError - q.meanError);
+  found.sort((p, q) => q.distinct - p.distinct || q.sacred - p.sacred || q.members.length - p.members.length || q.weight - p.weight || p.meanError - q.meanError);
   const out = [];
   for (const f of found) {
     const dup = out.some(o => {
@@ -300,12 +304,14 @@ export function chanceAlignments(pts, origin, radius, opts = {}, trials = 3) {
  * One site per named place: a Roman wall or a long ridge mapped in many
  * pieces with the same name would otherwise line up with itself.
  */
+export const siteSig = p => !p.tags ? p.id : p.tags.wikidata || (p.tags?.name ? p.tags.name.trim().toLowerCase() : `${p.kind}:${p.label}:${p.tags?.archaeological_site || p.tags?.historic || ''}`);
+
 export function uniqueSites(list, within = 2000) {
   const out = [];
   for (const p of list) {
     const n = p.tags?.name?.trim().toLowerCase();
     if (n && out.some(q => q.tags?.name?.trim().toLowerCase() === n && distance(p, q) < within)) continue;
-    out.push(p);
+    out.push({ ...p, sig: siteSig(p) });
   }
   return out;
 }
@@ -326,11 +332,11 @@ export function leyLines(places, markers, origin, radius) {
       const ext = l.length * 0.12;
       const brg = bearing(A, B);
       return {
-        id: `ley-${i + 1}`, type: 'ley', claim: 'computed', name: `Alignment ${i + 1}: ${l.members.length} sites`,
+        id: `ley-${i + 1}`, type: 'ley', claim: 'computed', name: `Alignment ${i + 1}: ${l.distinct} sites`,
         path: [destination(A, brg + 180, ext), destination(B, brg, ext)],
         members: l.members.map(m => pool[m].id),
         sites: l.members.map(m => ({ id: pool[m].id, name: pool[m].name, label: pool[m].label, marker: pool[m].kind === 'marker' })),
-        stats: { sites: l.members.length, sacred: l.sacred, length: Math.round(l.length), bearing: Math.round(brg), meanError: Math.round(l.meanError), tolerance: Math.round(opts.tolerance) },
+        stats: { sites: l.distinct, points: l.members.length, sacred: l.sacred, length: Math.round(l.length), bearing: Math.round(brg), meanError: Math.round(l.meanError), tolerance: Math.round(opts.tolerance) },
       };
     }),
   };
@@ -442,9 +448,9 @@ export function synchronicCandidates(places, origin, radius, { tolerance = 150, 
   const cands = pts.map(p => {
     const brg = bearing(DAMANHUR, p);
     const members = pts.filter(q => Math.abs(crossTrack(q, DAMANHUR, brg)) <= tolerance);
-    return { brg, members };
-  }).filter(c => c.members.length >= minSites);
-  cands.sort((a, b) => b.members.length - a.members.length);
+    return { brg, members, distinct: new Set(members.map(m => m.sig ?? m.id)).size };
+  }).filter(c => c.distinct >= minSites);
+  cands.sort((a, b) => b.distinct - a.distinct);
   const chosen = [];
   for (const c of cands) {
     if (chosen.some(o => c.members.some(m => o.members.includes(m)))) continue;
@@ -458,11 +464,11 @@ export function synchronicCandidates(places, origin, radius, { tolerance = 150, 
     const end = destination(DAMANHUR, c.brg, dPin + radius * 1.2);
     return {
       id: `sync-${i + 1}`, type: 'synchronic', claim: 'computed',
-      name: `Synchronic line candidate ${i + 1}: ${c.members.length} sites`,
+      name: `Synchronic line candidate ${i + 1}: ${c.distinct} sites`,
       path: greatCirclePath(DAMANHUR, end, 25000),
       members: c.members.map(m => m.id),
       sites: c.members.map(m => ({ id: m.id, name: m.name, label: m.label })),
-      stats: { sites: c.members.length, bearing: Math.round(c.brg * 10) / 10, fromDamanhur: Math.round(dPin), tolerance },
+      stats: { sites: c.distinct, bearing: Math.round(c.brg * 10) / 10, fromDamanhur: Math.round(dPin), tolerance },
     };
   });
   return { lines, dPin };

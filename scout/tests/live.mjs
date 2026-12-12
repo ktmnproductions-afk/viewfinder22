@@ -76,6 +76,8 @@ try {
   const lines = await page.$$eval('#mysticBody .line-item .title', els => els.map(e => e.textContent));
   if (!mystic.length) console.log(`Energy & myth panel shows: ${(await page.textContent('#mysticBody')).replace(/\s+/g, ' ').slice(0, 400)}`);
   log(mystic.length > 0, `${mystic.length} energy & myth places: ${mystic.slice(0, 8).join(', ')}; lines: ${lines.join(' | ')}`);
+  const firstLine = await page.$eval('#mysticBody .line-item .sites', el => [...el.querySelectorAll('li')].map(li => li.textContent).join('; ')).catch(() => '');
+  if (firstLine) console.log(`Sites on the first line: ${firstLine.slice(0, 600)}`);
   await page.screenshot({ path: `${shots}/live-3-energy-myth.png` });
   log(errors.length === 0, `script errors: ${errors.join(' | ') || 'none'}`);
 } finally {
