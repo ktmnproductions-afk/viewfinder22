@@ -13,6 +13,7 @@ import { icon, LAYERS } from './icons.js';
 import { lightPlan } from './vantage.js';
 import { horizontalFov } from './optics.js';
 import { distance, bearing } from './geo.js';
+import { loadMystic, mysticRadius, MYSTIC_KINDS, MYSTIC_LINE_TYPES, CLAIM_LABEL } from './mystic.js';
 import { loadSaved, addSaved, removeSaved, toGPX, download, readHash, writeHash, mapsLink } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -52,7 +53,11 @@ const state = {
   townVantages: [],
   mapMovedByUser: false,
   saved: loadSaved(),
-  markers: { pin: null, subjects: [], parking: [], cameras: [] },
+  markers: { pin: null, subjects: [], parking: [], cameras: [], mystic: [] },
+  mystic: null,          // the Energy & myth layer for the current pin, once asked for
+  mysticOn: false,       // asked for once: keep loading it for later pins
+  mysticFilter: 'all',
+  mysticCtrl: null,
   ctrl: null,
   subjectCtrl: null,
   view: 'intro',
@@ -101,7 +106,7 @@ $('mapStyle').addEventListener('change', e => {
 
 function addOverlayLayers() {
   const empty = { type: 'FeatureCollection', features: [] };
-  for (const id of ['area', 'sun', 'wedges', 'sightlines']) {
+  for (const id of ['area', 'sun', 'wedges', 'sightlines', 'mystic-lines']) {
     if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty });
   }
   const add = layer => { if (!map.getLayer(layer.id)) map.addLayer(layer); };
@@ -109,6 +114,7 @@ function addOverlayLayers() {
   add({ id: 'sun-line', type: 'line', source: 'sun', paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-opacity': .85 } });
   add({ id: 'wedge-fill', type: 'fill', source: 'wedges', paint: { 'fill-color': '#5fb8ff', 'fill-opacity': ['case', ['get', 'active'], .28, .1] } });
   add({ id: 'wedge-line', type: 'line', source: 'wedges', paint: { 'line-color': '#5fb8ff', 'line-width': ['case', ['get', 'active'], 2, 1], 'line-opacity': .8 } });
+  add({ id: 'mystic-line', type: 'line', source: 'mystic-lines', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['get', 'active'], 4, 2.2], 'line-opacity': ['case', ['get', 'active'], .95, .7], 'line-dasharray': [3, 1.5] } });
   add({ id: 'sightline', type: 'line', source: 'sightlines', paint: { 'line-color': ['get', 'color'], 'line-width': 2, 'line-dasharray': [1, 1.5] } });
 }
 
@@ -139,6 +145,7 @@ function redrawOverlays() {
     add(state.times.sunset, '#ff6f61', 'Sunset');
   }
   setData('sun', sunF);
+  drawMysticLines();
   drawVantageOverlays();
 }
 
@@ -146,7 +153,8 @@ let activeVantage = 0;
 function drawVantageOverlays(activeIndex = activeVantage) {
   activeVantage = activeIndex;
   if (!styleLoaded) return;
-  const list = state.view === 'subject' ? state.vantages : state.view === 'place' ? state.townVantages : [];
+  const mysticTab = $('tab-mystic')?.getAttribute('aria-selected') === 'true';
+  const list = state.view === 'subject' ? state.vantages : state.view === 'place' && !mysticTab ? state.townVantages : [];
   const target = state.view === 'subject' ? state.subject : state.pin;
   const wedges = [], lines = [];
   list.forEach((v, i) => {
@@ -256,6 +264,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
   pinEl.title = 'Your pin';
   state.markers.pin = new maplibregl.Marker({ element: pinEl, anchor: 'bottom' }).setLngLat([p.lng, p.lat]).addTo(map);
   clearMarkers('subjects'); clearMarkers('parking'); clearMarkers('cameras');
+  resetMystic();
 
   const radius = +$('radius').value;
   if (zoom) map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), radius <= 1000 ? 15 : radius <= 2000 ? 14 : radius <= 5000 ? 12.5 : 11.5), duration: 600 });
@@ -315,7 +324,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     renderSubjects();
     state.parking = parking;
     renderParking();
-    runTownViews(signal);
+    Promise.resolve(runTownViews(signal)).finally(() => { if (state.mysticOn && !signal.aborted) runMystic(); });
     photoDensity(state.pin, radius, { signal }).then(photos => {
       if (!signal.aborted && markHiddenGems(state.subjects, photos)) renderSubjects();
     }).catch(() => {});
@@ -548,6 +557,10 @@ async function openSubject(s) {
 
 function layerNotes(s) {
   const notes = [];
+  if (s.claim) {
+    const on = allMysticLines().filter(l => l.members?.includes(s.id)).map(l => l.name);
+    notes.push(`${icon(s.kind, 14)} ${claimTag(s.claim)} <b>${esc(s.label)}.</b> ${esc(s.why || '')}${on.length ? ` On ${esc(on.join('; '))}.` : ''}${s.source === 'Wikidata' ? ' Location from Wikidata.' : ''}`);
+  }
   if (hasLayer(s, 'gem')) notes.push(`${icon('gem', 14)} <b>Hidden gem:</b> ${s.photoCount ? 'only one geotagged photo' : 'no geotagged photos'} on Wikimedia Commons within 80 m, and no Wikipedia article. Few people shoot it.`);
   if (s.kind === 'rooftop') notes.push(`${icon('rooftop', 14)} <b>${s.climbable ? 'Climb it for a view over the rooftops.' : 'Not open to the public according to the map.'}</b> ${esc((s.notes || []).join(' · ') || 'Opening hours and fees are not mapped: check before you go.')}`);
   if (s.kind === 'lines') notes.push(`${icon('lines', 14)} <b>${Math.round(s.length)} m, ${Math.round(s.straightness * 100)}% straight.</b> ${esc(s.standNote)}`);
@@ -707,19 +720,21 @@ $('sharePlace').addEventListener('click', async () => {
 });
 
 // ---------- Tabs, filters, search ----------
+const tabs = ['shoot', 'park', 'views', 'mystic'];
 function selectTab(name) {
-  for (const t of ['shoot', 'park', 'views']) {
+  for (const t of tabs) {
     const on = t === name;
     $(`tab-${t}`).setAttribute('aria-selected', String(on));
     $(`tab-${t}`).tabIndex = on ? 0 : -1;
     $(`panel-${t}`).hidden = !on;
   }
+  drawVantageOverlays();
 }
-const tabs = ['shoot', 'park', 'views'];
 tabs.forEach((t, i) => {
   $(`tab-${t}`).addEventListener('click', () => {
     selectTab(t);
     if (t === 'views' && state.townVantages.length) fitToViews(state.townVantages, state.pin);
+    if (t === 'mystic' && state.mystic) fitToMystic();
   });
   $(`tab-${t}`).addEventListener('keydown', e => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -798,7 +813,158 @@ $('sheetHandle').addEventListener('click', () => {
   else p.classList.add('expanded');
 });
 
-$('legend').innerHTML = LAYERS.filter(l => l.id !== 'all').map(l => `<span class="legend-item"><span class="mk-dot ${l.id}">${icon(l.id, 11)}</span>${esc(l.label)}</span>`).join('') + `<span class="legend-item"><span class="mk-dot free">${icon('parking', 11)}</span>Parking</span><span class="legend-item"><span class="mk-dot camera">${icon('camera', 11)}</span>Camera position</span>`;
+$('legend').innerHTML = LAYERS.filter(l => l.id !== 'all').map(l => `<span class="legend-item"><span class="mk-dot ${l.id}">${icon(l.id, 11)}</span>${esc(l.label)}</span>`).join('') + `<span class="legend-item"><span class="mk-dot free">${icon('parking', 11)}</span>Parking</span><span class="legend-item"><span class="mk-dot camera">${icon('camera', 11)}</span>Camera position</span>`
+  + `<br>Energy &amp; myth (on request): ` + Object.entries(MYSTIC_KINDS).map(([id, k]) => `<span class="legend-item"><span class="mk-dot ${id}">${icon(id, 11)}</span>${esc(k.label)}</span>`).join('')
+  + Object.entries(MYSTIC_LINE_TYPES).map(([id, k]) => `<span class="legend-item"><span class="mk-dot line-${id}">${icon(id, 11)}</span>${esc(k.label)}</span>`).join('');
+// ---------- Energy & myth (loads only on request) ----------
+const LINE_COLOR = { ley: '#e58cff', synchronic: '#5fe0d0', famous: '#ffd76e' };
+const claimTag = c => `<span class="claim ${c}">${esc(CLAIM_LABEL[c] || c)}</span>`;
+const allMysticLines = () => state.mystic ? [...state.mystic.ley.lines, ...state.mystic.synchronic.lines, ...state.mystic.famous] : [];
+
+function resetMystic() {
+  state.mysticCtrl?.abort();
+  state.mystic = null;
+  state.mysticActiveLine = null;
+  clearMarkers('mystic');
+  drawMysticLines();
+  $('mysticCount').hidden = !state.mysticOn;
+  $('mysticCount').textContent = '…';
+  $('mysticChips').hidden = true;
+  $('mysticBtn').hidden = state.mysticOn;
+  $('mysticBody').innerHTML = state.mysticOn ? '<div class="loading">Energy places and lines load after the sights, parking and views…</div>' : '';
+}
+
+function runMystic() {
+  if (!state.pin) return;
+  state.mysticOn = true;
+  state.mysticCtrl?.abort();
+  const ctrl = state.mysticCtrl = new AbortController();
+  const { signal } = ctrl;
+  const radius = +$('radius').value;
+  $('mysticBtn').hidden = true;
+  $('mysticCount').hidden = false;
+  $('mysticCount').textContent = '…';
+  $('mysticBody').innerHTML = `<div class="loading">Looking for sacred, odd and energy places within ${formatDistance(mysticRadius(radius))} and working out the lines…</div>`;
+  const onSlow = () => { const el = $('mysticBody').querySelector('.loading'); if (el) el.textContent = 'The first map data server is slow. Asking another one…'; };
+  loadMystic(state.pin, radius, { signal, onSlow }).then(res => {
+    if (signal.aborted) return;
+    state.mystic = res;
+    state.mysticFilter = 'all';
+    $('mysticCount').textContent = res.places.length;
+    renderMystic();
+    if (state.view === 'place' && $('tab-mystic').getAttribute('aria-selected') === 'true') fitToMystic();
+  }).catch(err => {
+    if (signal.aborted) return;
+    $('mysticCount').textContent = '!';
+    $('mysticBody').innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
+    $('mysticBody').querySelector('[data-retry]').onclick = runMystic;
+  });
+}
+
+function lineCard(l) {
+  const s = l.stats || {};
+  const meta = l.type === 'ley'
+    ? `${s.sites} sites in a ${formatDistance(s.length)} line, bearing ${s.bearing}°, on average ${s.meanError} m off the line`
+    : l.type === 'synchronic'
+      ? `Great circle from Damanhur at ${s.bearing}°, through ${s.sites} sacred sites here, within ${s.tolerance} m`
+      : `${formatDistance(l.distanceFromPin)} from your pin · ${s.sites} sanctuaries`;
+  const sites = l.sites?.length ? `<details class="more"><summary>${l.type === 'famous' ? 'Sites on the line' : 'Sites on this line'}</summary><ul class="sites">${l.sites.map(x => `<li>${esc(x.name)}${x.label && x.label !== x.name ? ` <span class="muted">(${esc(x.label)}${x.marker ? ', marker' : ''})</span>` : ''}</li>`).join('')}</ul></details>` : '';
+  return `
+    <div class="item line-item${state.mysticActiveLine === l.id ? ' active' : ''}" data-line="${esc(l.id)}">
+      <span class="badge line-${l.type}" aria-hidden="true">${icon(l.type, 18)}</span>
+      <span class="body">
+        <span class="title">${esc(l.name)} ${claimTag(l.claim)}</span>
+        <span class="meta">${esc(meta)}</span>
+        ${l.note ? `<span class="notes">${esc(l.note)}</span>` : ''}
+        <span class="links"><button class="ghost small" type="button" data-show-line="${esc(l.id)}">Show on map</button>${l.source ? `<a href="${esc(l.source)}" target="_blank" rel="noopener">Source</a>` : ''}</span>
+        ${sites}
+      </span>
+    </div>`;
+}
+
+function renderMystic() {
+  const m = state.mystic;
+  if (!m) return;
+  const kinds = Object.keys(MYSTIC_KINDS).filter(k => m.places.some(p => p.kind === k));
+  $('mysticChips').hidden = !kinds.length;
+  $('mysticChips').innerHTML = [['all', 'All'], ...kinds.map(k => [k, MYSTIC_KINDS[k].label])].map(([id, label]) =>
+    `<button class="chip" type="button" aria-pressed="${state.mysticFilter === id}" data-mk="${id}">${id === 'all' ? '' : icon(id, 12) + ' '}${esc(label)}</button>`).join('');
+  $('mysticChips').querySelectorAll('[data-mk]').forEach(c => c.addEventListener('click', () => { state.mysticFilter = c.dataset.mk; renderMystic(); }));
+
+  const ley = m.ley, sync = m.synchronic;
+  const chance = Math.round(ley.chance * 10) / 10;
+  const leyNote = ley.lines.length
+    ? `${ley.lines.length} straight line${ley.lines.length === 1 ? '' : 's'} through 4 or more sites (at least 2 of them sacred), each site within ${ley.tolerance} m. The same test on random points in this area finds about ${chance}, so ${ley.lines.length > chance * 1.5 ? 'these stand out a little from chance' : 'chance alone explains lines like these'}.`
+    : `No straight line passes through 4 or more of the ${ley.pool} sites here (random points would give about ${chance}).`;
+  const syncNote = sync.note || `Damanhur says three or four synchronic lines, the Earth's “energy rivers”, meet under its Hall of Spheres, ${formatDistance(sync.dPin)} from here, but it doesn't publish their routes. ${sync.lines.length ? 'These are great circles from the Hall that pass through the most sacred sites here: a computed guess.' : 'No great circle from the Hall passes through 3 or more sacred sites here.'}`;
+  const list = m.places.filter(p => state.mysticFilter === 'all' || p.kind === state.mysticFilter);
+  $('mysticBody').innerHTML = `
+    <div class="section mystic-lines">
+      <h3>${icon('ley', 14)} Ley lines</h3>
+      <p class="small-print muted">${esc(leyNote)} Ley lines (Alfred Watkins, 1921) are alignments of old sites; whether they mean anything is disputed.</p>
+      <div class="list">${ley.lines.map(lineCard).join('')}</div>
+      <h3>${icon('synchronic', 14)} Synchronic lines</h3>
+      <p class="small-print muted">${esc(syncNote)}</p>
+      <div class="list">${sync.lines.map(lineCard).join('')}</div>
+      <h3>${icon('famous', 14)} Famous claimed lines</h3>
+      <div class="list">${m.famous.map(lineCard).join('')}</div>
+    </div>
+    <div class="section">
+      <h3>${icon('mystic', 14)} Places <span class="count">${list.length}</span></h3>
+      ${list.length ? `<div class="list">${list.slice(0, 80).map(p => `
+        <button class="item" type="button" data-mystic="${esc(p.id)}">
+          <span class="badge ${p.kind}" aria-hidden="true">${icon(p.kind, 18)}</span>
+          <span class="body"><span class="title">${esc(p.name)}</span><span class="meta">${esc(p.label)} · ${formatDistance(p.distance)} ${compass(p.bearing)} of the pin</span><span class="layer-tags">${claimTag(p.claim)}<span class="src">${esc(p.source)}</span></span></span>
+        </button>`).join('')}</div>`
+        : `<div class="empty">No sacred, odd or energy places are mapped within ${formatDistance(m.radius)}. Try a bigger area.</div>`}
+      <p class="small-print muted">From OpenStreetMap${m.wikidata ? ' and Wikidata' : ' (Wikidata did not answer this time)'}. Folklore and belief, not fact: always respect private land and places of worship.</p>
+    </div>`;
+  $('mysticBody').querySelectorAll('[data-mystic]').forEach(b => b.addEventListener('click', () => openSubject(m.places.find(p => p.id === b.dataset.mystic))));
+  $('mysticBody').querySelectorAll('[data-show-line]').forEach(b => b.addEventListener('click', () => focusMysticLine(b.dataset.showLine)));
+
+  clearMarkers('mystic');
+  for (const p of list.slice(0, 150)) {
+    const el = markerButton(`mystic ${p.kind}`, '', `${p.name} (${p.label}, ${CLAIM_LABEL[p.claim].toLowerCase()})`);
+    el.innerHTML = icon(p.kind, 14);
+    el.dataset.id = p.id;
+    state.markers.mystic.push(marker(el, p, () => openSubject(p)));
+  }
+  drawMysticLines();
+}
+
+function drawMysticLines() {
+  if (!styleLoaded) return;
+  setData('mystic-lines', allMysticLines().map(l => ({
+    type: 'Feature',
+    properties: { color: LINE_COLOR[l.type], active: state.mysticActiveLine === l.id, id: l.id },
+    geometry: { type: 'LineString', coordinates: l.path.map(p => [p.lng, p.lat]) },
+  })));
+}
+
+function focusMysticLine(id) {
+  const l = allMysticLines().find(x => x.id === id);
+  if (!l) return;
+  state.mysticActiveLine = id;
+  document.querySelectorAll('.line-item').forEach(el => el.classList.toggle('active', el.dataset.line === id));
+  drawMysticLines();
+  // Long lines: show the part near the pin plus the whole line's sites.
+  const pts = l.type === 'synchronic' ? l.path.filter(p => distance(p, state.pin) < state.mystic.radius * 1.5) : l.path;
+  const bounds = new maplibregl.LngLatBounds([state.pin.lng, state.pin.lat], [state.pin.lng, state.pin.lat]);
+  (pts.length ? pts : l.path).forEach(p => bounds.extend([p.lng, p.lat]));
+  map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 15, duration: 600 });
+}
+
+function fitToMystic() {
+  const m = state.mystic;
+  if (!m || state.mapMovedByUser) return;
+  const bounds = new maplibregl.LngLatBounds([state.pin.lng, state.pin.lat], [state.pin.lng, state.pin.lat]);
+  m.places.slice(0, 80).forEach(p => bounds.extend([p.lng, p.lat]));
+  m.ley.lines.forEach(l => l.path.forEach(p => bounds.extend([p.lng, p.lat])));
+  map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 15, duration: 600 });
+}
+
+$('mysticBtn').addEventListener('click', runMystic);
+
 renderSavedCount();
 if (hash.lat != null) {
   // Ask for the area's data straight away, while the map is still loading;

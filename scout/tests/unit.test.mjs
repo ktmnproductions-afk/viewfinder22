@@ -9,6 +9,8 @@ import { classify, toSubjects, parkingFee, toParking } from '../js/places.js';
 import { distanceBand, candidatesFrom, lineOfSight } from '../js/vantage.js';
 import { toLayerItems, straightness, markHiddenGems } from '../js/layers.js';
 import { ideasFor } from '../js/ideas.js';
+import { uniqueSites, classifyMystic, toMysticPlaces, detectAlignments, chanceAlignments, synchronicCandidates, famousLines, crossTrack, mysticQuery, toWikidataPlaces, mergePlaces, DAMANHUR } from '../js/mystic.js';
+import { areaQuery } from '../js/scan.js';
 
 const rijeka = { lat: 45.3271, lng: 14.4422 };
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} not within ${tol} of ${b}`);
@@ -256,4 +258,84 @@ test('overpass: callers asking the same thing share one request; it stops only w
     globalThis.fetch = realFetch;
     delete globalThis.localStorage;
   }
+});
+
+test('mystic: classification says what each place is', () => {
+  assert.equal(classifyMystic({ historic: 'archaeological_site', archaeological_site: 'megalith', megalith_type: 'dolmen' }).kind, 'megalith');
+  assert.equal(classifyMystic({ historic: 'archaeological_site', site_type: 'tumulus' }).kind, 'mound');
+  assert.equal(classifyMystic({ natural: 'spring', name: 'Sveta Ana' }).kind, 'holywell');
+  assert.equal(classifyMystic({ natural: 'spring', name: 'Mlinica' }), null);
+  assert.equal(classifyMystic({ place_of_worship: 'holy_well' }).kind, 'holywell');
+  assert.equal(classifyMystic({ historic: 'wayside_shrine' }).kind, 'shrine');
+  assert.equal(classifyMystic({ natural: 'peak', name: 'Perun' }).label, 'Named after Perun');
+  assert.equal(classifyMystic({ natural: 'cave_entrance', name: 'Pećina' }).kind, 'curiosity');
+  assert.equal(classifyMystic({ tourism: 'attraction', name: 'Energy point' }).kind, 'energy');
+  assert.equal(classifyMystic({ tourism: 'attraction', name: 'Kraftort am See' }).kind, 'energy');
+  assert.equal(classifyMystic({ name: 'Azzalini Energie' }), null);
+  assert.equal(classifyMystic({ historic: 'archaeological_site', archaeological_site: 'fortification' }).label, 'Hillfort');
+  const { places, markers } = toMysticPlaces([
+    { type: 'node', id: 1, lat: 45.33, lon: 14.44, tags: { historic: 'wayside_shrine' } },
+    { type: 'node', id: 2, lat: 45.34, lon: 14.45, tags: { natural: 'peak', name: 'Hill' } },
+  ], rijeka);
+  assert.equal(places.length, 1);
+  assert.equal(places[0].claim, 'traditional');
+  assert.equal(markers[0].label, 'Hilltop');
+});
+
+test('mystic: its request is separate from the pin scan', () => {
+  assert.ok(!areaQuery(rijeka, 2000).includes('pilgrimage'));
+  const q = mysticQuery(rijeka, 2000);
+  assert.ok(q.includes('place_of_worship') && q.includes('Perun'));
+});
+
+test('mystic: ley-style alignments are found, and random points give a chance baseline', () => {
+  const line = [0, 1, 2, 3, 4].map(i => ({ ...destination(rijeka, 40, i * 1500), lineWeight: 3 }));
+  const noise = [{ ...destination(rijeka, 130, 2000), lineWeight: 3 }, { ...destination(rijeka, 250, 3000), lineWeight: 1 }];
+  const found = detectAlignments([...line, ...noise], rijeka, { minPoints: 4, tolerance: 50 });
+  assert.equal(found.length, 1);
+  assert.equal(found[0].members.length, 5);
+  near(found[0].length, 6000, 15);
+  // One sacred site among markers is not enough for a line.
+  const markersOnly = line.map((p, i) => ({ ...p, lineWeight: i ? 1 : 3 }));
+  assert.equal(detectAlignments(markersOnly, rijeka, { minPoints: 4, tolerance: 50 }).length, 0);
+  const c = chanceAlignments(line, rijeka, 5000, { minPoints: 4, tolerance: 50 });
+  assert.ok(c >= 0 && c < 1, `chance ${c}`);
+});
+
+test('mystic: great circles, synchronic candidates and famous lines', () => {
+  // A point 1 km off the great circle Damanhur→Rijeka.
+  const b = bearing(DAMANHUR, rijeka);
+  const off = destination(rijeka, b + 90, 1000);
+  near(Math.abs(crossTrack(off, DAMANHUR, b)), 1000, 5);
+  const d = distance(DAMANHUR, rijeka);
+  const sites = [-2000, 0, 1500].map((x, i) => ({ id: `s${i}`, name: `s${i}`, lineWeight: 3, ...destination(DAMANHUR, b, d + x) }));
+  const sync = synchronicCandidates([...sites, { id: 'x', lineWeight: 3, ...off }], rijeka, 5000);
+  assert.equal(sync.lines.length, 1);
+  assert.deepEqual(sync.lines[0].members.sort(), ['s0', 's1', 's2']);
+  near(sync.dPin, 522900, 500);
+  const fam = famousLines(rijeka);
+  assert.equal(fam[0].id, 'st-michael');
+  // Rijeka is roughly 280 km from the Sacra di San Michele – Monte Sant'Angelo leg.
+  assert.ok(fam[0].distanceFromPin > 200000 && fam[0].distanceFromPin < 350000, String(fam[0].distanceFromPin));
+  // On the line itself the distance is near zero.
+  assert.ok(famousLines({ lat: 48.6361, lng: -1.5115 })[0].distanceFromPin < 100);
+});
+
+test('mystic: Wikidata places merge without duplicates', () => {
+  const wd = toWikidataPlaces([
+    { item: { value: 'http://www.wikidata.org/entity/Q5' }, itemLabel: { value: 'Big dolmen' }, loc: { value: 'Point(14.45 45.33)' }, classLabel: { value: 'dolmen' } },
+    { item: { value: 'http://www.wikidata.org/entity/Q6' }, itemLabel: { value: 'Q6' }, loc: { value: 'Point(14.46 45.33)' }, classLabel: { value: 'holy well' } },
+    { item: { value: 'http://www.wikidata.org/entity/Q7' }, itemLabel: { value: 'Bank' }, loc: { value: 'Point(14.46 45.33)' }, classLabel: { value: 'bank' } },
+  ], rijeka);
+  assert.deepEqual(wd.map(w => w.kind), ['megalith', 'holywell']);
+  assert.equal(wd[1].name, 'holy well');
+  const osm = [{ id: 'node/1', kind: 'megalith', lat: 45.33, lng: 14.45, tags: { wikidata: 'Q5' }, score: 50, distance: 1 }];
+  assert.equal(mergePlaces(osm, wd).length, 2);
+});
+
+test('mystic: a feature mapped in many pieces counts as one site', () => {
+  const wall = [0, 1, 2, 3, 4].map(i => ({ ...destination(rijeka, 90, i * 300), tags: { name: 'Rimski zid' }, lineWeight: 2 }));
+  const other = { ...destination(rijeka, 90, 5000), tags: { name: 'Rimski zid' }, lineWeight: 2 };
+  assert.equal(uniqueSites([...wall, other]).length, 2);
+  assert.equal(detectAlignments(uniqueSites(wall), rijeka, { minPoints: 4 }).length, 0);
 });

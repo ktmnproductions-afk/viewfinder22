@@ -37,7 +37,18 @@ try {
       return { status: res.status, ms: Math.round(performance.now() - t), text: text.slice(0, 300) };
     } catch (e) { return { status: 0, ms: Math.round(performance.now() - t), text: String(e.message || e) }; }
   }, { m, query });
-  if (parts) {
+  if (process.argv.includes('--mystic')) {
+    // The Energy & myth request: the whole query, then each filter alone.
+    const { mysticQuery, mysticFilters } = await import('../js/mystic.js');
+    const host = dreselFor({ lat, lng });
+    const show = (label, res) => console.log(`${label.slice(0, 90).padEnd(90)} HTTP ${res.status} ${String(res.ms).padStart(6)} ms  ${res.status === 200 && res.text.startsWith('{') ? '' : res.text.replace(/\s+/g, ' ').slice(0, 120)}`);
+    show('mystic: whole query', await ask(host, mysticQuery({ lat, lng }, radius)));
+    for (const f of mysticFilters({ lat, lng }, radius)) {
+      await new Promise(r => setTimeout(r, 1500));
+      show(f.replace(/\(-?[\d.,]+\)$/, ''), await ask(host, `[out:json][timeout:40];\n${f};\nout center tags qt 900;`));
+    }
+    process.exitCode = 0;
+  } else if (parts) {
     // Compare the two ways of asking, at each area size, one request at a time.
     for (const host of [dreselFor({ lat, lng })]) {
       for (const r of [1000, 2000, 5000, 10000]) {
@@ -62,7 +73,7 @@ try {
       }
     }
   }
-  for (const m of mirrors) {
+  for (const m of process.argv.includes('--mystic') ? [] : mirrors) {
     const r = await page.evaluate(async ({ m, query }) => {
       const t = performance.now();
       try {

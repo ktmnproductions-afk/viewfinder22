@@ -53,6 +53,10 @@ jobs:
         env:
           CHROME_PATH: /usr/bin/google-chrome
         run: node scout/tests/bench-overpass.mjs 45.37302 14.34902 2000
+      - name: Energy & myth request timings (Rijeka)
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node scout/tests/bench-overpass.mjs 45.3271 14.4422 2000 --mystic
       - name: Rijeka
         env:
           CHROME_PATH: /usr/bin/google-chrome

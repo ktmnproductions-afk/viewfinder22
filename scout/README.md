@@ -9,6 +9,7 @@ A browser app for planning photographs anywhere in the world. Drop a pin, and it
 - **Photo layers**, each with its own icon: long exposure, reflections, leading lines, rooftops and towers to climb, and hidden gems (photogenic places with almost no photos on Wikimedia Commons).
 - **Light:** golden and blue hour for any date, sunrise and sunset directions on the map, cloud and wind forecast, tripod advice.
 - **Photo ideas** with composition and R50 settings, plus an ND filter exposure calculator.
+- **Energy & myth** (loads only when you ask): holy wells, standing stones, burial mounds, shrines, sacred trees, folklore place names (Perun, fairies, witches), odd places and claimed energy places from OpenStreetMap and Wikidata, each with its own icon and labelled traditional, claimed or computed. Lines: ley-style alignments worked out from the area's old sites (with a chance baseline from random points), candidate Damanhur synchronic lines (great circles from the Hall of Spheres through the most sacred sites near you), and famous claimed lines such as Saint Michael's line.
 - **Saved spots** on the device, GPX export and shareable links.
 
 Open it at `/scout/` on the GitHub Pages site, or run it locally:
@@ -33,6 +34,7 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 | `js/sun.js` | Sun position and golden/blue hour (SunCalc algorithm) |
 | `js/longexposure.js` | ND exposure maths, long-exposure scenes, wind advice |
 | `js/ideas.js` | Photo ideas per subject type, lens and light |
+| `js/mystic.js` | Energy & myth layer: its own Overpass and Wikidata requests, place classification, ley-style alignment search, great-circle maths, synchronic candidates, famous lines |
 | `js/store.js` | Saved spots, GPX, URL hash |
 | `js/main.js` | Map and interface |
 
