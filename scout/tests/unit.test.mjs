@@ -339,3 +339,10 @@ test('mystic: a feature mapped in many pieces counts as one site', () => {
   assert.equal(uniqueSites([...wall, other]).length, 2);
   assert.equal(detectAlignments(uniqueSites(wall), rijeka, { minPoints: 4 }).length, 0);
 });
+
+test('mystic: unnamed pieces of one feature count once on a line', () => {
+  const pieces = [0, 1, 2, 3, 4, 5].map(i => ({ ...destination(rijeka, 60, i * 800), kind: 'ancient', label: 'Hillfort', tags: { historic: 'archaeological_site', archaeological_site: 'fortification' }, lineWeight: 2 }));
+  assert.equal(detectAlignments(uniqueSites(pieces), rijeka, { minPoints: 4 }).length, 0);
+  const mixed = pieces.map((p, i) => ({ ...p, tags: { ...p.tags, name: `Fort ${i}` } }));
+  assert.equal(detectAlignments(uniqueSites(mixed), rijeka, { minPoints: 4 })[0].distinct, 6);
+});
