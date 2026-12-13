@@ -57,7 +57,7 @@ export const LORE = [
   },
   {
     id: 'kastav-sparozna', title: 'Šparožna jama: the sunken palace of the giants', kind: 'legend', claim: 'traditional',
-    place: 'Šparožna jama, Lužina forest', match: /šparož|sparoz/i, lat: 45.3888, lng: 14.3329, near: 150, within: 4000,
+    place: 'Šparožna jama, Lužina forest', match: /šparož|sparoz/i, lat: 45.40799, lng: 14.33250, near: 150, within: 4000,
     text: 'The cave lies in Lužina, the largest forest of the Kastav area: more than 540 m long and 101 m deep, and closed to everyone but cavers. Long ago proud giants, the Hajdi, lived in a castle in Lužina under King Rukan. They cut down the forest and turned the stream for their own use. Rukan’s three daughters complained of the cold, so his adviser, the witch Štriga, talked him into catching the Sun and he had the castle built ever higher to reach it. His son Šutan opposed him and fell in love with a village girl, Jana Bršljančeva, after finding the red dress she had lost in the stream; Rukan locked them both up. At noon the Hajdi threw a net woven by Štriga over the Sun. Darkness fell, the ground split and the castle sank into the earth as water flooded in. Malik, a forest dwarf, helped the lovers, and some say Šutan and Jana went on to found Kastav. Cavers say the halls are the sunken palace: stone curtains, dresses of crystal, a petrified net, and at the bottom a pillar shaped like the prince, wrapped in ivy.',
     sources: [S.dnevno, S.zavicaj],
   },
@@ -75,19 +75,19 @@ export const LORE = [
   },
   {
     id: 'rijeka-stara-vrata', title: 'Stara vrata: an arch the witches built in one night', kind: 'witch', claim: 'traditional',
-    place: 'Stara vrata (Roman arch), Rijeka', match: /stara vrata|rimski luk|roman arch|old gate/i, lat: 45.32742, lng: 14.44207, near: 60,
+    place: 'Stara vrata (Roman arch), Rijeka', match: /stara vrata|rimski luk|roman arch|old gate/i, lat: 45.32723, lng: 14.44364, near: 40,
     text: 'Rijeka folklore says the štrige, the witches, built the Old Gate in a single night. In fact it is the monumental entrance to the headquarters (principia) of late Roman Tarsatica, the base for the Claustra Alpium Iuliarum wall system, on whose ruins medieval Rijeka grew. People long called it a Roman triumphal arch, and much of its carved facade ended up built into medieval houses.',
     sources: [S.mojaRijeka, S.gate],
   },
   {
     id: 'rijeka-stube', title: 'Trsat stairs: the devil’s steps no one can count', kind: 'legend', claim: 'traditional',
-    place: 'Stube Petra Kružića, Rijeka–Trsat', match: /kružić|kruzic|trsatske stube/i, lat: 45.32862, lng: 14.45186, near: 120, within: 1200,
+    place: 'Stube Petra Kružića, Rijeka–Trsat', match: /kružić|kruzic|trsatske stube/i, lat: 45.32836, lng: 14.45098, near: 60, within: 1200,
     text: 'The Franciscans are said to have made a deal with the devil: he would build the stairway up to Trsat and take the first soul to climb it. When it was finished they sent a goat up first. The cheated devil scrambled and broke the steps so that no one can ever count them, and people still come up with different numbers. Today there are 561 stone steps; Petar Kružić began the stair in 1531 with about a hundred, and it was lengthened several times, which may be where the story comes from.',
     sources: [S.stube, S.mojaRijeka],
   },
   {
     id: 'rijeka-st-vitus', title: 'St Vitus: the crucifix that bled', kind: 'legend', claim: 'traditional',
-    place: 'Cathedral of St Vitus, Rijeka', match: /sv\.? vid|svetog vida|st\.? vitus|san vito/i, lat: 45.32843, lng: 14.44270, near: 60,
+    place: 'Cathedral of St Vitus, Rijeka', match: /sv\.? vid|svetog vida|st\.? vitus|san vito/i, lat: 45.32779, lng: 14.44445, near: 50,
     text: 'The cathedral was built around a Miraculous Crucifix from the small church that stood here before (building began in 1638, consecration in 1742). In the popular legend Petar Lončarić, furious after losing at cards, threw a stone at the crucifix and it began to bleed; in the usual telling the ground opened and swallowed him, leaving only his hand. The early Gothic crucifix is on the Baroque high altar, with Lončarić’s stone and a small bronze hand beside it.',
     sources: [S.vitus],
   },
@@ -111,7 +111,7 @@ export const LORE = [
   },
   {
     id: 'opatija-vampire', title: 'Opatija’s vampire, staked in 1881', kind: 'witch', claim: 'history', when: '17 June 1881',
-    place: 'Old Opatija cemetery (by St James’ church)', match: /sv\.? jakov|st\.? james|svetog jakova/i, lat: 45.33560, lng: 14.30700, near: 120, within: 400,
+    place: 'Old Opatija cemetery (by St James’ church)', match: /sv\.? jakov|st\.? james|svetog jakova/i, lat: 45.33404, lng: 14.30728, near: 80, within: 400,
     text: 'Opatija’s first cemetery lay near St James’ church, about where the Juraj Šporer pavilion stands. On 17 June 1881 Pasquale Jačić, a town councillor who ran Opatija’s first public bath, paid a servant (Antun Benčina) and the gravedigger (Ivan Franković) a forint each to dig up Ivan Varljen, said to walk as a vampire. They drove a stake through him, cut his tendons and buried him face down. The gravedigger confessed, all three got two to three months in prison, and Jačić kept his seat on the council. Two years later the Hotel Kvarner opened, and in 1885 the cemetery was moved to make room for hotels.',
     sources: [S.muzur],
   },
@@ -167,17 +167,19 @@ export function curatedInArea(origin, radius, mapped = []) {
 // be told as one ("according to legend", "prema legendi", "legenda kaže").
 export const LORE_WORDS = {
   en: 'according to (a |the )?(local )?legend|legend (says|has it|tells|goes|holds)|the legend of|folklore|folk tale|witch|sorcer|devil|satan|demon|dragon|ghost|haunt|fairy|fairies|giants?\\b|vampire|werewolf|mythical|miracul|cursed|superstition|pagan',
-  hr: 'prema legend|po legend|legenda kaže|legenda govori|legenda priča|kaže legenda|govori legenda|predaj[aie]|pučk[aio]|narodn[aio] (vjerovanj|priče|pripovijet)|vješti|štrig|coprnic|vrag|vražj|đavl|đavao|sotona|zmaj|vil[ae] |vilin|divov|vampir|vukodlak|krsnik|mitološ|mitsk|čudotvor|ukleti|kletv|prokle|poganski|perun|veles|mokoš',
-  sl: 'po legendi|legenda pravi|pripovedk|ljudsko izročilo|čarovnic|copern|hudič|zmaj|vil[ae] |velikan|ajd[io]|vampir|mitološ|čudež|poganski',
+  hr: 'prema legend|po legend|legenda kaže|legenda govori|legenda priča|kaže legenda|govori legenda|predaj[aie]|pučk[aio]|narodn[aio] (vjerovanj|priče|pripovijet)|vješti|štrig|coprnic|vrag|vražj|đavl|đavao|sotona|zmaj|vilin|vilensk|divov|vampir|vukodlak|krsnik|mitološ|mitsk|čudotvor|ukleti|kletv|prokle|poganski|perun|veles|mokoš',
+  sl: 'po legendi|legenda pravi|pripovedk|ljudsko izročilo|čarovnic|copern|hudič|zmaj|vilinsk|velikan|ajd[io]|vampir|mitološ|čudež|poganski',
   it: 'secondo la leggenda|la leggenda (narra|vuole|racconta)|strega|streghe|stregon|diavol|demonio|drago |fata |fate |gigant|fantasm|vampir|mitolog|miracol|maledi|pagan',
   de: 'der sage nach|einer sage|die sage|sagen|legende nach|hexe|teufel|drache|riese|gespenst|spuk|vampir|wunderwirk|fluch|heidn',
 };
+// Wikipedia search ANDs words with nearcoord:, but an OR list escapes the
+// area (worldwide results), so each word is its own small search.
 const SEARCH_TERMS = {
-  en: 'legend OR folklore OR witch OR witches OR devil OR dragon OR ghost OR myth',
-  hr: 'legenda OR legende OR predaja OR vještice OR štrige OR vrag OR zmaj OR vile OR mit',
-  sl: 'legenda OR pripovedka OR čarovnice OR hudič OR zmaj OR vile',
-  it: 'leggenda OR strega OR streghe OR diavolo OR drago OR fantasma',
-  de: 'Sage OR Legende OR Hexe OR Teufel OR Drache',
+  en: ['legend', 'witch', 'devil', 'folklore'],
+  hr: ['legenda', 'vještice', 'štrige', 'vrag'],
+  sl: ['legenda', 'čarovnice', 'hudič'],
+  it: ['leggenda', 'streghe', 'diavolo'],
+  de: ['Sage', 'Hexe', 'Teufel'],
 };
 const wordRe = lang => new RegExp(LORE_WORDS[lang] || LORE_WORDS.en, 'i');
 const WITCH_RE = /witch|sorcer|vješti|vjesti|štrig|strig|coprnic|čarovnic|copern|strega|streghe|stregon|hexe|vampir|vukodlak|krsnik|werewolf/i;
@@ -229,9 +231,11 @@ export async function articleText(lang, title, { signal } = {}) {
 /** Articles with coordinates within `radius` m that mention a legend (Wikipedia's own search, nearcoord:). */
 export async function searchNear(lang, p, radius, { signal, limit = 12 } = {}) {
   const km = Math.max(0.1, Math.min(50, radius / KM)).toFixed(2);
-  const q = `(${SEARCH_TERMS[lang] || SEARCH_TERMS.en}) nearcoord:${km}km,${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
-  const data = await fetchJSON(`${wikiApi(lang)}&action=query&list=search&srnamespace=0&srlimit=${limit}&srprop=&srsearch=${encodeURIComponent(q)}`, { signal, timeout: 10000 });
-  return (data?.query?.search || []).map(r => r.title);
+  const where = `nearcoord:${km}km,${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
+  const lists = await Promise.all((SEARCH_TERMS[lang] || SEARCH_TERMS.en).map(w =>
+    fetchJSON(`${wikiApi(lang)}&action=query&list=search&srnamespace=0&srlimit=${limit}&srprop=&srsearch=${encodeURIComponent(`${w} ${where}`)}`, { signal, timeout: 10000 })
+      .then(d => (d?.query?.search || []).map(r => r.title)).catch(() => [])));
+  return [...new Set(lists.flat())].slice(0, limit * 2);
 }
 
 /** Turn an article into a story, or null when it tells none. */

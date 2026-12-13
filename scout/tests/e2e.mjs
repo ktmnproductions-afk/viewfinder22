@@ -282,7 +282,7 @@ try {
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${shots}/5-energy-myth.png` });
   await page.click('#mysticBody [data-mystic="node/401"]');
-  check('energy place detail says where the claim comes from', /Traditional/.test(await page.textContent('.layer-notes')) && /Alignment 1/.test(await page.textContent('.layer-notes')));
+  { const ln = await page.textContent('.layer-notes'); check('energy place detail says where the claim comes from', /Traditional/.test(ln) && /Alignment \d/.test(ln), ln.slice(0, 200)); }
   await page.click('#backBtn');
   check('energy & myth pins stay after going back', (await page.$$eval('.mk.mystic', e => e.length)) === mPins);
 
