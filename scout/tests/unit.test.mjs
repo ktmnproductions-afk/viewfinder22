@@ -348,7 +348,7 @@ test('mystic: unnamed pieces of one feature count once on a line', () => {
 });
 
 // ---------- Legends & folklore ----------
-import { curatedFor, curatedInArea, loreSentences, storyFromArticle, langsFor, LORE } from '../js/lore.js';
+import { curatedFor, curatedInArea, loreSentences, storyFromArticle, langsFor, nearQuery, LORE } from '../js/lore.js';
 import { addStories } from '../js/mystic.js';
 
 test('legends: every hand-written story has text and a source', () => {
@@ -380,6 +380,8 @@ test('legends: story sentences are pulled from article text', () => {
   assert.match(s.sources[0].url, /^https:\/\/hr\.wikipedia\.org\/wiki\/Kastav/);
   assert.equal(storyFromArticle('en', { title: 'Bank', text: 'A bank opened in 1900. It closed in 1950.' }), null);
   assert.deepEqual(langsFor({ lat: 45.37, lng: 14.35 }), ['en', 'hr']);
+  // A decimal radius ("6.00km") makes Wikipedia ignore the area and search the world.
+  assert.match(nearQuery('hr', { lat: 45.37, lng: 14.35 }, 6000), /^\(legenda OR .*\) nearcoord:6000m,45\.37000,14\.35000$/);
 });
 
 test('legends: stories attach to mapped places or become places of their own', () => {

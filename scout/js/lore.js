@@ -172,14 +172,14 @@ export const LORE_WORDS = {
   it: 'secondo la leggenda|la leggenda (narra|vuole|racconta)|strega|streghe|stregon|diavol|demonio|drago |fata |fate |gigant|fantasm|vampir|mitolog|miracol|maledi|pagan',
   de: 'der sage nach|einer sage|die sage|sagen|legende nach|hexe|teufel|drache|riese|gespenst|spuk|vampir|wunderwirk|fluch|heidn',
 };
-// Wikipedia search ANDs words with nearcoord:, but an OR list escapes the
-// area (worldwide results), so each word is its own small search.
+// Words for Wikipedia's search, which is limited to the area by nearcoord:
+// (its radius must be a whole number: "6.00km" is silently ignored).
 const SEARCH_TERMS = {
-  en: ['legend', 'witch', 'devil', 'folklore'],
-  hr: ['legenda', 'vještice', 'štrige', 'vrag'],
-  sl: ['legenda', 'čarovnice', 'hudič'],
-  it: ['leggenda', 'streghe', 'diavolo'],
-  de: ['Sage', 'Hexe', 'Teufel'],
+  en: 'legend OR folklore OR witch OR witches OR devil OR dragon OR ghost',
+  hr: 'legenda OR legende OR predaja OR vještice OR štrige OR vrag OR zmaj',
+  sl: 'legenda OR pripovedka OR čarovnice OR hudič OR zmaj',
+  it: 'leggenda OR strega OR streghe OR diavolo OR drago OR fantasma',
+  de: 'Sage OR Legende OR Hexe OR Teufel OR Drache',
 };
 const wordRe = lang => new RegExp(LORE_WORDS[lang] || LORE_WORDS.en, 'i');
 const WITCH_RE = /witch|sorcer|vješti|vjesti|štrig|strig|coprnic|čarovnic|copern|strega|streghe|stregon|hexe|vampir|vukodlak|krsnik|werewolf/i;
@@ -229,13 +229,11 @@ export async function articleText(lang, title, { signal } = {}) {
 }
 
 /** Articles with coordinates within `radius` m that mention a legend (Wikipedia's own search, nearcoord:). */
+export const nearQuery = (lang, p, radius) =>
+  `(${SEARCH_TERMS[lang] || SEARCH_TERMS.en}) nearcoord:${Math.max(100, Math.min(50000, Math.round(radius)))}m,${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
 export async function searchNear(lang, p, radius, { signal, limit = 12 } = {}) {
-  const km = Math.max(0.1, Math.min(50, radius / KM)).toFixed(2);
-  const where = `nearcoord:${km}km,${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
-  const lists = await Promise.all((SEARCH_TERMS[lang] || SEARCH_TERMS.en).map(w =>
-    fetchJSON(`${wikiApi(lang)}&action=query&list=search&srnamespace=0&srlimit=${limit}&srprop=&srsearch=${encodeURIComponent(`${w} ${where}`)}`, { signal, timeout: 10000 })
-      .then(d => (d?.query?.search || []).map(r => r.title)).catch(() => [])));
-  return [...new Set(lists.flat())].slice(0, limit * 2);
+  const data = await fetchJSON(`${wikiApi(lang)}&action=query&list=search&srnamespace=0&srlimit=${limit}&srprop=&srsearch=${encodeURIComponent(nearQuery(lang, p, radius))}`, { signal, timeout: 10000 });
+  return (data?.query?.search || []).map(r => r.title);
 }
 
 /** Turn an article into a story, or null when it tells none. */
