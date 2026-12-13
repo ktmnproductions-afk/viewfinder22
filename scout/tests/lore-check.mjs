@@ -1,0 +1,59 @@
+// Live check of the Legends & folklore sources, from a real browser page:
+//  1. Where OpenStreetMap puts each hand-written story's place (to keep the
+//     fallback coordinates in lore.js right).
+//  2. What Wikipedia's legend search finds around Kastav and Rijeka.
+//   node scout/tests/lore-check.mjs
+import { chromium } from 'playwright-core';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const { LORE } = await import('../js/lore.js');
+const { dreselFor } = await import('../js/api.js');
+const PORT = 8768;
+const server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
+await new Promise(r => setTimeout(r, 800));
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, channel: process.env.CHROME_PATH ? undefined : 'chrome', args: ['--no-sandbox'] });
+try {
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${PORT}/scout/`).catch(() => {});
+  const parts = LORE.filter(l => l.match).map(l => {
+    const rx = l.match.source.replace(/\\\./g, '[.]').replace(/"/g, '');
+    return `nwr(around:${l.within || 500},${l.lat},${l.lng})[name~"${rx}",i];`;
+  });
+  const q = `[out:json][timeout:60];(\n${parts.join('\n')}\n);out center tags qt;`;
+  const host = dreselFor({ lat: 45.33, lng: 14.4 });
+  const res = await page.evaluate(async ({ host, q }) => {
+    for (const h of [host, 'https://overpass-api.de/api/interpreter']) {
+      try {
+        const r = await fetch(h, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(60000) });
+        if (r.ok) return await r.json();
+      } catch { /* next */ }
+    }
+    return null;
+  }, { host, q });
+  const R = 6371000, rad = d => d * Math.PI / 180;
+  const dist = (a, b) => 2 * R * Math.asin(Math.sqrt(Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2));
+  console.log(res ? `Overpass: ${res.elements.length} named places` : 'Overpass did not answer');
+  for (const l of LORE.filter(l => l.match)) {
+    const hits = (res?.elements || []).map(e => ({ name: e.tags?.name, lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon, tags: e.tags, id: `${e.type}/${e.id}` }))
+      .filter(e => e.name && l.match.test(e.name)).map(e => ({ ...e, d: Math.round(dist(l, e)) })).filter(e => e.d <= (l.within || 500)).sort((a, b) => a.d - b.d);
+    console.log(`\n${l.id} (fallback ${l.lat}, ${l.lng})`);
+    for (const h of hits.slice(0, 5)) console.log(`   ${h.d} m  ${h.lat?.toFixed(5)}, ${h.lng?.toFixed(5)}  ${h.name}  ${h.id}  ${Object.entries(h.tags).filter(([k]) => /historic|amenity|natural|tourism|man_made|place|building/.test(k)).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+    if (!hits.length) console.log('   no mapped match');
+  }
+  // Wikipedia legend search around two pins.
+  for (const [name, p] of [['Kastav', { lat: 45.37244, lng: 14.34902 }], ['Rijeka', { lat: 45.3271, lng: 14.4422 }]]) {
+    const out = await page.evaluate(async p => {
+      const m = await import('/scout/js/lore.js');
+      const list = await m.wikiLegendsInArea(p, 6000).catch(e => [{ title: 'ERROR ' + e.message, text: '' }]);
+      return list.map(s => `${s.kind.padEnd(6)} ${s.title}: ${s.text.slice(0, 160)}`);
+    }, p);
+    console.log(`\nWikipedia legends within 6 km of ${name}: ${out.length}`);
+    out.forEach(x => console.log('   ' + x));
+  }
+} finally {
+  await browser.close();
+  server.kill();
+}

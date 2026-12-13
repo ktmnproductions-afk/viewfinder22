@@ -346,3 +346,50 @@ test('mystic: unnamed pieces of one feature count once on a line', () => {
   const mixed = pieces.map((p, i) => ({ ...p, tags: { ...p.tags, name: `Fort ${i}` } }));
   assert.equal(detectAlignments(uniqueSites(mixed), rijeka, { minPoints: 4 })[0].distinct, 6);
 });
+
+// ---------- Legends & folklore ----------
+import { curatedFor, curatedInArea, loreSentences, storyFromArticle, langsFor, LORE } from '../js/lore.js';
+import { addStories } from '../js/mystic.js';
+
+test('legends: every hand-written story has text and a source', () => {
+  for (const l of LORE) {
+    assert.ok(l.text.length > 150, l.id);
+    assert.ok(l.sources.length >= 1 && l.sources.every(s => /^https:\/\//.test(s.url)), l.id);
+    assert.ok(['witch', 'legend'].includes(l.kind) && ['history', 'traditional'].includes(l.claim), l.id);
+  }
+});
+
+test('legends: Kastav witch places get their stories by name or position', () => {
+  const zudika = curatedFor({ name: 'Žudika', lat: 45.3726, lng: 14.3480 });
+  assert.ok(zudika.some(s => s.id === 'kastav-zudika' && /1716/.test(s.text)));
+  const lokvina = curatedFor({ name: 'Lokvina', lat: 45.3727, lng: 14.3486 });
+  assert.ok(lokvina.some(s => s.id === 'kastav-lokvina'));
+  assert.equal(curatedFor({ name: 'Žudika', lat: 45.0, lng: 14.0 }).length, 0, 'a same-named place far away gets nothing');
+  const area = curatedInArea({ lat: 45.37244, lng: 14.34902 }, 4000).map(s => s.id);
+  for (const id of ['kastav-zudika', 'kastav-lokvina', 'kastav-crekvina', 'kastav-sparozna', 'kastav-zvoncari']) assert.ok(area.includes(id), id);
+  assert.ok(!area.includes('rijeka-stara-vrata'), 'Rijeka stories stay in Rijeka');
+});
+
+test('legends: story sentences are pulled from article text', () => {
+  const text = 'Kastav is a town.\n\n== Povijest ==\nGrad je star.\nPrema legendi, štrige su se sastajale na raskrižju. Krsnik ih je tjerao.\nŠkola je otvorena 1900. godine.';
+  const lines = loreSentences(text, 'hr');
+  assert.deepEqual(lines.slice(0, 2), ['Prema legendi, štrige su se sastajale na raskrižju.', 'Krsnik ih je tjerao.']);
+  assert.ok(!lines.some(l => /Grad je star|Kastav is a town|Povijest/.test(l)), 'no unrelated sentences or headings');
+  const s = storyFromArticle('hr', { title: 'Kastav', text, lat: 45.37, lng: 14.35 });
+  assert.equal(s.kind, 'witch');
+  assert.match(s.sources[0].url, /^https:\/\/hr\.wikipedia\.org\/wiki\/Kastav/);
+  assert.equal(storyFromArticle('en', { title: 'Bank', text: 'A bank opened in 1900. It closed in 1950.' }), null);
+  assert.deepEqual(langsFor({ lat: 45.37, lng: 14.35 }), ['en', 'hr']);
+});
+
+test('legends: stories attach to mapped places or become places of their own', () => {
+  const origin = { lat: 45.3727, lng: 14.3486 };
+  const church = { id: 'node/1', name: 'Crekvina', lat: 45.37236, lng: 14.35025, kind: 'marker', label: 'Ruins', lineWeight: 1, tags: { name: 'Crekvina' } };
+  const stories = curatedInArea(origin, 4000, [church]);
+  const { places, areaStories } = addStories([], [church], stories, origin);
+  const crek = places.find(p => p.id === 'node/1');
+  assert.ok(crek && crek.stories.some(s => s.id === 'kastav-crekvina'), 'the marker becomes a pin with its story');
+  assert.ok(places.some(p => p.id === 'lore/kastav-zudika' && p.kind === 'witch'));
+  assert.ok(areaStories.some(s => s.id === 'kastav-zvoncari'));
+  assert.equal(places[0].stories.length > 0, true, 'places with stories come first');
+});

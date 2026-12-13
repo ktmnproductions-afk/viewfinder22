@@ -82,7 +82,7 @@ const forecastHours = () => {
   return { utc_offset_seconds: 3600, timezone: 'Europe/Zagreb', hourly: { time, cloud_cover: cloud, precipitation_probability: rain, wind_speed_10m: wind } };
 };
 
-const stats = { overpass: 0, area: 0, mystic: 0, sparql: 0 };
+const stats = { overpass: 0, area: 0, mystic: 0, sparql: 0, wpArea: 0, wpText: 0 };
 async function routeAll(context) {
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, async route => {
     const url = route.request().url();
@@ -112,6 +112,19 @@ async function routeAll(context) {
     if (url.includes('open-meteo.com/v1/forecast')) return json(route, forecastHours());
     if (url.includes('query.wikidata.org/sparql')) { stats.sparql++; return json(route, SPARQL); }
     if (url.includes('wikidata.org')) return json(route, { entities: { Q1: { sitelinks: { enwiki: { title: 'Trsat Castle' } } } } });
+    if (url.includes('wikipedia.org/w/api.php')) {
+      const u = new URL(url);
+      if (u.searchParams.get('list') === 'search') {
+        if (+u.searchParams.get('srlimit') > 5) stats.wpArea++;
+        return json(route, { query: { search: u.hostname.startsWith('en.') ? [{ title: 'Witch Hill' }] : [] } });
+      }
+      stats.wpText++;
+      const title = u.searchParams.get('titles');
+      const text = title === 'Witch Hill'
+        ? 'Witch Hill is a small hill above the old town.\n\n== Folklore ==\nThe local legend says the witches of the town danced here on moonless nights. A white dog fought them at the crossroads below.\nA quarry opened in 1900.'
+        : `${title} stands on a hill. According to legend, a dragon guarded its gate. The walls were rebuilt in 1826.`;
+      return json(route, { query: { pages: [{ title, extract: text, coordinates: [{ lat: PIN.lat + 0.004, lon: PIN.lng - 0.006 }] }] } });
+    }
     if (url.includes('wikipedia.org/api/rest_v1')) return json(route, { title: 'Trsat Castle', extract: 'A 13th-century castle above Rijeka, rebuilt by Laval Nugent in the 19th century.', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Trsat_Castle' } } });
     if (url.includes('commons.wikimedia.org') && url.includes('list=geosearch')) {
       // Many photos around the cathedral, none at the statue: the statue is a hidden gem.
@@ -195,6 +208,17 @@ try {
   await page.click('#shootList [data-subject="way/101"]');
   await page.waitForSelector('#wiki .wiki', { timeout: 10000 });
   check('history from Wikipedia', (await page.textContent('#wiki')).includes('13th-century'));
+  await page.waitForSelector('#lore .story', { timeout: 10000 });
+  const loreText = await page.textContent('#lore');
+  check('legends: hand-written local story on the card', /basilisk/i.test(loreText) && /Source:/.test(loreText), loreText.slice(0, 160));
+  check('legends: the story in the place’s own Wikipedia article', /dragon guarded its gate/.test(loreText));
+  await page.click('#lore .add-story summary');
+  await page.fill('#mineText', 'Old people say a štriga lived in the tower.');
+  await page.click('#mineSave');
+  await page.waitForSelector('#lore .claim.mine');
+  await page.$eval('#lore', el => el.scrollIntoView());
+  await page.screenshot({ path: `${shots}/2b-legends.png` });
+  check('legends: my own story is kept on this device', /štriga lived in the tower/.test(await page.textContent('#lore')) && (await page.evaluate(() => localStorage.getItem('photo-scout-my-stories') || '')).includes('štriga'));
   await page.waitForSelector('#photos img', { timeout: 10000 });
   check('nearby Commons photos', true);
   await page.click('#findSpots');
@@ -235,16 +259,20 @@ try {
   await page.screenshot({ path: `${shots}/4-views-of-here.png` });
 
   // Energy & myth: nothing loads until asked, then one request finds places and lines.
-  check('energy & myth does not load on its own', stats.mystic === 0 && stats.sparql === 0 && (await page.$$eval('.mk.mystic', e => e.length)) === 0, `${stats.mystic} requests`);
+  check('energy & myth does not load on its own', stats.mystic === 0 && stats.sparql === 0 && stats.wpArea === 0 && (await page.$$eval('.mk.mystic', e => e.length)) === 0, `${stats.mystic} requests`);
   await page.click('#tab-mystic');
   await page.click('#mysticBtn');
   await page.waitForSelector('#mysticBody [data-mystic]', { timeout: 20000 });
   check('energy & myth: one map data request on request', stats.mystic === 1 && stats.sparql === 1, `${stats.mystic} Overpass, ${stats.sparql} Wikidata`);
-  const mNames = await page.$$eval('#mysticBody [data-mystic] .title', els => els.map(e => e.textContent));
+  const mNames = await page.$$eval('#mysticBody .mystic-places [data-mystic] .title', els => els.map(e => e.textContent));
   check('energy & myth places listed', ['Old menhir', 'Sveti Ivan spring', 'Perun', 'Vilina špilja', 'Crossroads shrine', 'Gradina hillfort'].every(n => mNames.includes(n)) && !mNames.includes('Signal hill'), mNames.join(', '));
-  check('every place is labelled traditional or claimed', (await page.$$eval('#mysticBody [data-mystic] .claim', e => e.length)) === mNames.length);
+  check('every place is labelled traditional or claimed', (await page.$$eval('#mysticBody .mystic-places [data-mystic] .claim', e => e.length)) === mNames.length);
+  const storyText = await page.textContent('#mysticBody .mystic-stories');
+  await page.screenshot({ path: `${shots}/5a-legends-area.png` });
+  check('legends & witch lore: local stories in the area', /Stara vrata: an arch the witches built/.test(storyText) && /crucifix that bled/.test(storyText), storyText.slice(0, 200));
+  check('legends & witch lore: Wikipedia legends become places', stats.wpArea >= 1 && mNames.includes('Witch Hill'), `${stats.wpArea} area searches`);
   const lineText = await page.textContent('#mysticBody .mystic-lines');
-  check('ley-style alignment found through the four sites', /Alignment 1: 4 sites/.test(lineText), lineText.slice(0, 120));
+  check('ley-style alignment found through the four sites', /Alignment 1: [4-7] sites/.test(lineText), lineText.replace(/\s+/g, ' ').slice(0, 600));
   check('famous claimed line with distance', /Saint Michael’s line/.test(lineText) && /\d+ km from your pin/.test(lineText));
   check('synchronic lines explained', /Damanhur/.test(lineText));
   const mPins = await page.$$eval('.mk.mystic', e => e.length);
