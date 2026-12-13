@@ -17,34 +17,32 @@ await new Promise(r => setTimeout(r, 800));
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, channel: process.env.CHROME_PATH ? undefined : 'chrome', args: ['--no-sandbox'] });
 try {
   const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${PORT}/scout/`).catch(() => {});
-  const parts = LORE.filter(l => l.match).map(l => {
-    const rx = l.match.source.replace(/\\\./g, '[.]').replace(/"/g, '');
-    return `nwr(around:${l.within || 500},${l.lat},${l.lng})[name~"${rx}",i];`;
-  });
-  const q = `[out:json][timeout:60];(\n${parts.join('\n')}\n);out center tags qt;`;
+  page.on('console', m => { if (!/GL Driver|WebGL/.test(m.text())) console.log('page: ' + m.text()); });
+  await page.goto(`http://127.0.0.1:${PORT}/scout/tests/`).catch(() => {});
   const host = dreselFor({ lat: 45.33, lng: 14.4 });
-  page.on('console', m => console.log('page: ' + m.text()));
-  const res = await page.evaluate(async ({ host, q }) => {
-    for (const h of [host, 'https://overpass-api.de/api/interpreter']) {
-      try {
-        const r = await fetch(h, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(60000) });
-        const text = await r.text();
-        if (r.ok && text.startsWith('{')) return JSON.parse(text);
-        console.log(`${h}: HTTP ${r.status} ${text.replace(/\s+/g, ' ').slice(0, 300)}`);
-      } catch (e) { console.log(`${h}: ${e.message}`); }
-    }
-    return null;
-  }, { host, q });
   const R = 6371000, rad = d => d * Math.PI / 180;
   const dist = (a, b) => 2 * R * Math.asin(Math.sqrt(Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2));
-  console.log(res ? `Overpass: ${res.elements.length} named places` : 'Overpass did not answer');
+  // One small request per story, one at a time (a union of all of them timed out).
   for (const l of LORE.filter(l => l.match)) {
+    const rx = l.match.source.replace(/\\\./g, '[.]').replace(/"/g, '');
+    const q = `[out:json][timeout:25];nwr(around:${l.within || 500},${l.lat},${l.lng})[name];out center tags qt;`;
+    const res = await page.evaluate(async ({ host, q }) => {
+      for (const h of [host, 'https://overpass-api.de/api/interpreter']) {
+        try {
+          const r = await fetch(h, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(30000) });
+          const text = await r.text();
+          if (r.ok && text.startsWith('{')) return JSON.parse(text);
+          console.log(`${h}: HTTP ${r.status} ${text.replace(/\s+/g, ' ').slice(0, 200)}`);
+        } catch (e) { console.log(`${h}: ${e.message}`); }
+      }
+      return null;
+    }, { host, q });
     const hits = (res?.elements || []).map(e => ({ name: e.tags?.name, lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon, tags: e.tags, id: `${e.type}/${e.id}` }))
-      .filter(e => e.name && l.match.test(e.name)).map(e => ({ ...e, d: Math.round(dist(l, e)) })).filter(e => e.d <= (l.within || 500)).sort((a, b) => a.d - b.d);
-    console.log(`\n${l.id} (fallback ${l.lat}, ${l.lng})`);
-    for (const h of hits.slice(0, 5)) console.log(`   ${h.d} m  ${h.lat?.toFixed(5)}, ${h.lng?.toFixed(5)}  ${h.name}  ${h.id}  ${Object.entries(h.tags).filter(([k]) => /historic|amenity|natural|tourism|man_made|place|building/.test(k)).map(([k, v]) => `${k}=${v}`).join(' ')}`);
-    if (!hits.length) console.log('   no mapped match');
+      .filter(e => e.name && l.match.test(e.name)).map(e => ({ ...e, d: Math.round(dist(l, e)) })).sort((a, b) => a.d - b.d);
+    console.log(`\n${l.id} (fallback ${l.lat}, ${l.lng})${res ? '' : ' — no answer'}`);
+    for (const h of hits.slice(0, 5)) console.log(`   ${h.d} m  ${h.lat?.toFixed(5)}, ${h.lng?.toFixed(5)}  ${h.name}  ${h.id}  ${Object.entries(h.tags).filter(([k]) => /historic|amenity|natural|tourism|man_made|place|building|wikipedia/.test(k)).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+    if (res && !hits.length) console.log('   no mapped match');
+    await new Promise(r => setTimeout(r, 1200));
   }
   // One raw search, to see what Wikipedia says.
   const raw = await page.evaluate(async () => {
@@ -53,6 +51,19 @@ try {
     try { const r = await fetch(u); return `HTTP ${r.status} ${(await r.text()).slice(0, 600)}`; } catch (e) { return 'ERR ' + e.message; }
   });
   console.log('\nRaw hr.wikipedia search: ' + raw);
+  const arts = await page.evaluate(async () => {
+    const m = await import('/scout/js/lore.js');
+    const out = [];
+    for (const t of ['Kastav', 'Hotel Kvarner']) {
+      try {
+        const a = await m.articleText('hr', t);
+        const st = m.storyFromArticle('hr', a);
+        out.push(`${t}: ${a ? a.text.length : 'null'} chars, coords ${a?.lat},${a?.lng}, story: ${st ? st.text.slice(0, 300) : 'none'}`);
+      } catch (e) { out.push(`${t}: ERROR ${e.message}`); }
+    }
+    return out;
+  });
+  arts.forEach(x => console.log('   ' + x));
   // Wikipedia legend search around two pins.
   for (const [name, p] of [['Kastav', { lat: 45.37244, lng: 14.34902 }], ['Rijeka', { lat: 45.3271, lng: 14.4422 }]]) {
     const out = await page.evaluate(async p => {
