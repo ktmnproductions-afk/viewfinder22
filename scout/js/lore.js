@@ -167,7 +167,7 @@ export function curatedInArea(origin, radius, mapped = []) {
 // be told as one ("according to legend", "prema legendi", "legenda kaže").
 export const LORE_WORDS = {
   en: 'according to (a |the )?(local )?legend|legend (says|has it|tells|goes|holds)|the legend of|folklore|folk tale|witch|sorcer|devil|satan|demon|dragon|ghost|haunt|fairy|fairies|giants?\\b|vampire|werewolf|mythical|miracul|cursed|superstition|pagan',
-  hr: 'prema legend|po legend|legenda kaže|legenda govori|legenda priča|kaže legenda|govori legenda|predaj[aie]|pučk[aio]|narodn[aio] (vjerovanj|priče|pripovijet)|vješti|štrig|coprnic|vrag|vražj|đavl|đavao|sotona|zmaj|vilin|vilensk|divov|vampir|vukodlak|krsnik|mitološ|mitsk|čudotvor|ukleti|kletv|prokle|poganski|perun|veles|mokoš',
+  hr: 'prema legend|po legend|legenda kaže|legenda govori|legenda priča|kaže legenda|govori legenda|prema predaj|po predaj|narodn[aoi] predaj|pučk[aio]|narodn[aio] (vjerovanj|priče|pripovijet)|vješti|štrig|coprnic|vrag|vražj|đavl|đavao|sotona|zmaj|vilin|vilensk|divov|vampir|vukodlak|krsnik|mitološ|mitsk|čudotvor|ukleti|kletv|prokle|poganski|perun|veles|mokoš',
   sl: 'po legendi|legenda pravi|pripovedk|ljudsko izročilo|čarovnic|copern|hudič|zmaj|vilinsk|velikan|ajd[io]|vampir|mitološ|čudež|poganski',
   it: 'secondo la leggenda|la leggenda (narra|vuole|racconta)|strega|streghe|stregon|diavol|demonio|drago |fata |fate |gigant|fantasm|vampir|mitolog|miracol|maledi|pagan',
   de: 'der sage nach|einer sage|die sage|sagen|legende nach|hexe|teufel|drache|riese|gespenst|spuk|vampir|wunderwirk|fluch|heidn',
