@@ -56,3 +56,7 @@ CHROME_PATH=/path/to/chrome node scout/tests/live.mjs 45.3271 14.4422   # real s
 ```
 
 CI runs all three on every pull request (`.github/workflows/scout-check.yml`). The live check doesn't block a merge, because free public services can be slow.
+
+## Releasing a change
+
+After any change in `scout/`, run `node scout/tools/bump-build.mjs`. It gives every file the page loads a new `?v=` version and lists every module in the import map, so browsers never mix a new page with old cached styles or scripts (GitHub Pages lets browsers reuse files for 10 minutes). CI fails a pull request that changes the app without a new build version.

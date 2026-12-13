@@ -11,8 +11,9 @@
   <link rel="preconnect" href="https://overpass-api.de" crossorigin>
   <link rel="preconnect" href="https://maps.mail.ru" crossorigin>
   <link rel="preconnect" href="https://photon.komoot.io" crossorigin>
-  <link rel="stylesheet" href="vendor/maplibre-gl.css">
-  <link rel="stylesheet" href="styles.css">
+  <meta name="scout-build" content="2026-12-13c">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css?v=2026-12-13c">
+  <link rel="stylesheet" href="styles.css?v=2026-12-13c">
 </head>
 <body>
   <div id="map" aria-label="Map. Click or tap anywhere to drop a pin."></div>
@@ -178,7 +179,31 @@
       navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
     }
   </script>
-  <script src="vendor/maplibre-gl.js"></script>
-  <script type="module" src="js/main.js"></script>
+  <script src="vendor/maplibre-gl.js?v=2026-12-13c"></script>
+  <!-- Every file carries the build version, so a browser never mixes a new page with old cached
+       styles or scripts (GitHub Pages lets browsers keep files for 10 minutes). After any change in
+       scout/, run: node scout/tools/bump-build.mjs  (the unit tests and CI check it). -->
+  <script type="importmap">
+    {
+      "imports": {
+        "./js/api.js": "./js/api.js?v=2026-12-13c",
+        "./js/geo.js": "./js/geo.js?v=2026-12-13c",
+        "./js/icons.js": "./js/icons.js?v=2026-12-13c",
+        "./js/ideas.js": "./js/ideas.js?v=2026-12-13c",
+        "./js/layers.js": "./js/layers.js?v=2026-12-13c",
+        "./js/longexposure.js": "./js/longexposure.js?v=2026-12-13c",
+        "./js/lore.js": "./js/lore.js?v=2026-12-13c",
+        "./js/main.js": "./js/main.js?v=2026-12-13c",
+        "./js/mystic.js": "./js/mystic.js?v=2026-12-13c",
+        "./js/optics.js": "./js/optics.js?v=2026-12-13c",
+        "./js/places.js": "./js/places.js?v=2026-12-13c",
+        "./js/scan.js": "./js/scan.js?v=2026-12-13c",
+        "./js/store.js": "./js/store.js?v=2026-12-13c",
+        "./js/sun.js": "./js/sun.js?v=2026-12-13c",
+        "./js/vantage.js": "./js/vantage.js?v=2026-12-13c"
+      }
+    }
+  </script>
+  <script type="module" src="js/main.js?v=2026-12-13c"></script>
 </body>
 </html>
