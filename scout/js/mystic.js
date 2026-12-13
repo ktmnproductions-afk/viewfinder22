@@ -387,19 +387,40 @@ export function greatCirclePath(a, b, step = 20000) {
   return out;
 }
 
-/** Damanhur's Hall of Spheres (Temples of Humankind, Valchiusella, Italy). */
-export const DAMANHUR = { name: 'Damanhur, Hall of Spheres', lat: 45.417859, lng: 7.747246 };
+/**
+ * Damanhur's Hall of Spheres (Temples of Humankind, Valchiusella, Italy).
+ * Damanhur's own account: the Hall "is placed at the intersection of four
+ * Synchronic Lines", out of eighteen major lines that join at the poles
+ * (thetemples.org; Falco Tarassaco = Oberto Airaudi, The Book of Synchronicity).
+ * Wikipedia says three. Route maps appear only in Tarassaco's book
+ * "The Synchronic Lines" (Devodama 2016, ISBN 9788899652302), not online.
+ */
+export const DAMANHUR = {
+  name: 'Damanhur, Hall of Spheres', lat: 45.417859, lng: 7.747246,
+  linesMeeting: 4, majorLines: 18,
+  sources: [
+    { label: 'Damanhur: Hall of Spheres', url: 'https://thetemples.org/hall-of-spheres/' },
+    { label: 'Tarassaco, The Synchronic Lines (2016)', url: 'https://books.google.com/books/about/The_Synchronic_Lines.html?id=S9pNvgAACAAJ' },
+  ],
+};
 
 /**
- * Famous claimed lines. Coordinates are the sites themselves (to about 100 m);
- * the lines are drawn through them as believers describe them.
+ * Famous claimed lines, drawn the way their authors define them, from the
+ * first site to the last: `geometry` 'rhumb' is a constant compass bearing
+ * (a straight line on a Mercator map), 'great-circle' a true straight line on
+ * the globe. Each site is listed with how far it lies off that line.
+ * Site coordinates are the sites themselves (to about 100 m).
  */
 export const FAMOUS_LINES = [
   {
-    id: 'st-michael', type: 'famous', claim: 'claimed',
+    id: 'st-michael', type: 'famous', claim: 'claimed', geometry: 'rhumb',
     name: 'Saint Michael’s line (the “Sword of St Michael”)',
-    note: 'Seven sanctuaries of the Archangel Michael said to lie on one straight line from Ireland to Israel, also linked to the Apollo–Athena axis. A best fit misses the sites by 14 km on average and up to 42 km (Amendola), so it is a rough line, not an exact one.',
+    note: 'Seven sanctuaries of the Archangel Michael said to lie on one line from Skellig Michael to Mount Carmel, linked by Lucien Richer (1977) to the Apollo axis of Jean Richer’s “Géographie sacrée du monde grec” (1967). It only works as a constant compass bearing (straight on a Mercator map): sites sit 7 to 36 km off it. As a true straight line on the globe it would miss the Sacra di San Michele by about 270 km. No evidence shows it was planned.',
     source: 'https://en.wikipedia.org/wiki/Saint_Michael%27s_line',
+    sources: [
+      { label: 'Wikipedia: Saint Michael’s line', url: 'https://en.wikipedia.org/wiki/Saint_Michael%27s_line' },
+      { label: 'Bob Forrest: Richer’s line analysed', url: 'https://www.bobforrestweb.co.uk/Pyramids_and_Ley_Lines/Richers_Line/Index_to_Richers_Alignment.htm' },
+    ],
     sites: [
       { name: 'Skellig Michael', lat: 51.7720, lng: -10.5390 },
       { name: 'St Michael’s Mount', lat: 50.1169, lng: -5.4777 },
@@ -411,10 +432,14 @@ export const FAMOUS_LINES = [
     ],
   },
   {
-    id: 'michael-mary', type: 'famous', claim: 'claimed',
-    name: 'St Michael (Michael and Mary) ley line, England',
-    note: 'The best-known English ley line, popularised by John Michell (1969) and dowsed by Miller and Broadhurst as two winding “Michael” and “Mary” currents. Drawn here as the straight axis through its main sites; no evidence shows it was planned.',
-    source: 'https://en.wikipedia.org/wiki/Saint_Michael%27s_line',
+    id: 'michael-mary', type: 'famous', claim: 'claimed', geometry: 'great-circle',
+    name: 'St Michael ley line, England',
+    note: 'John Michell’s straight line in “The View Over Atlantis” (1969), from St Michael’s Mount to Hopton-on-Sea on the Norfolk coast, aligned on the Glastonbury Tor and Burrow Mump axis (“27 degrees north of east”, a May sunrise). Miller and Broadhurst’s “The Sun and the Serpent” (1989) dowsed two winding currents, “Michael” and “Mary”, around it; their routes are only in the book, so only Michell’s straight line is drawn. Critics (Williamson and Bellamy, “Ley Lines in Question”, 1983) note that Britain has so many old sites that almost any long line clips several.',
+    source: 'https://www.megalithic.co.uk/ley_line_finder.php?line=3',
+    sources: [
+      { label: 'Megalithic Portal: St Michael Line', url: 'https://www.megalithic.co.uk/ley_line_finder.php?line=3' },
+      { label: 'Big Think: a straight story', url: 'https://bigthink.com/strange-maps/527-the-st-michael-line-a-straight-story' },
+    ],
     sites: [
       { name: 'St Michael’s Mount', lat: 50.1169, lng: -5.4777 },
       { name: 'Brentor, St Michael de Rupe', lat: 50.6011, lng: -4.1650 },
@@ -427,20 +452,63 @@ export const FAMOUS_LINES = [
   },
 ];
 
+// ---------- Rhumb lines (constant compass bearing) ----------
+
+const deg = r => r * 180 / Math.PI;
+const mercY = lat => Math.log(Math.tan(Math.PI / 4 + rad(lat) / 2));
+const mercLat = y => deg(2 * Math.atan(Math.exp(y)) - Math.PI / 2);
+
+/** Points along the rhumb line a→b (straight on a Mercator map). */
+export function rhumbPath(a, b, step = 20000) {
+  const n = Math.max(1, Math.ceil(distance(a, b) / step));
+  const ya = mercY(a.lat), yb = mercY(b.lat);
+  return Array.from({ length: n + 1 }, (_, i) => ({ lat: mercLat(ya + (yb - ya) * i / n), lng: a.lng + (b.lng - a.lng) * i / n }));
+}
+
+/** Distance (m) from p to the rhumb segment a→b (nearest point found in Mercator space). */
+export function distanceToRhumb(p, a, b) {
+  const A = { x: rad(a.lng), y: mercY(a.lat) }, B = { x: rad(b.lng), y: mercY(b.lat) }, P = { x: rad(p.lng), y: mercY(p.lat) };
+  const dx = B.x - A.x, dy = B.y - A.y;
+  // Weight x by cos(lat) so "nearest" is measured in ground metres, not Mercator units.
+  const k = Math.cos(rad(p.lat)) ** 2;
+  const t = Math.max(0, Math.min(1, ((P.x - A.x) * dx * k + (P.y - A.y) * dy * k) / (dx * dx * k + dy * dy * k)));
+  // Refine on the ground with a short search around the projected point.
+  let best = Infinity;
+  for (let i = -20; i <= 20; i++) {
+    const u = Math.max(0, Math.min(1, t + i * 0.0025));
+    best = Math.min(best, distance(p, { lat: mercLat(A.y + dy * u), lng: deg(A.x + dx * u) }));
+  }
+  return best;
+}
+
+/** How far p lies from a famous line (its first-to-last-site line). */
+function offFamous(f, p) {
+  const a = f.sites[0], b = f.sites[f.sites.length - 1];
+  return f.geometry === 'rhumb' ? distanceToRhumb(p, a, b) : distanceToPath(p, [a, b]).dist;
+}
+
+const kmOff = m => m < 500 ? 'on the line' : `${m < 10000 ? (Math.round(m / 100) / 10) : Math.round(m / 1000)} km off the line`;
+
 /** Famous lines as MysticLines, with how far each is from the pin. */
 export function famousLines(origin) {
   return FAMOUS_LINES.map(f => {
-    const near = distanceToPath(origin, f.sites);
-    let path = [];
-    for (let i = 0; i < f.sites.length - 1; i++) path = path.concat(greatCirclePath(f.sites[i], f.sites[i + 1]).slice(i ? 1 : 0));
-    return { ...f, path, members: [], distanceFromPin: Math.round(near.dist), stats: { sites: f.sites.length } };
+    const a = f.sites[0], b = f.sites[f.sites.length - 1];
+    const path = f.geometry === 'rhumb' ? rhumbPath(a, b) : greatCirclePath(a, b);
+    const sites = f.sites.map(s => {
+      const off = offFamous(f, s);
+      return { ...s, offset: Math.round(off), label: kmOff(off) };
+    });
+    const offs = sites.slice(1, -1).map(s => s.offset);
+    return {
+      ...f, sites, path, members: [], distanceFromPin: Math.round(offFamous(f, origin)),
+      stats: { sites: f.sites.length, meanOffset: Math.round(offs.reduce((x, y) => x + y, 0) / offs.length), maxOffset: Math.max(...offs) },
+    };
   }).sort((a, b) => a.distanceFromPin - b.distanceFromPin);
 }
 
 /**
- * Candidate synchronic lines. Damanhur teaches that three (some texts say
- * four) synchronic lines meet under its Hall of Spheres, but it publishes no
- * routes. As a first, plainly computed guess, take great circles leaving the
+ * Candidate synchronic lines. Damanhur says four of its eighteen synchronic
+ * lines meet under the Hall of Spheres, but it publishes no routes online. As a first, plainly computed guess, take great circles leaving the
  * Hall and keep those that pass within `tolerance` metres of the most sacred
  * sites near the pin. At most `max` candidates, at least `minSites` sites each.
  */

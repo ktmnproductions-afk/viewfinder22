@@ -9,7 +9,7 @@ import { classify, toSubjects, parkingFee, toParking } from '../js/places.js';
 import { distanceBand, candidatesFrom, lineOfSight } from '../js/vantage.js';
 import { toLayerItems, straightness, markHiddenGems } from '../js/layers.js';
 import { ideasFor } from '../js/ideas.js';
-import { uniqueSites, classifyMystic, toMysticPlaces, detectAlignments, chanceAlignments, synchronicCandidates, famousLines, crossTrack, mysticQuery, toWikidataPlaces, mergePlaces, DAMANHUR } from '../js/mystic.js';
+import { uniqueSites, classifyMystic, toMysticPlaces, detectAlignments, chanceAlignments, synchronicCandidates, famousLines, rhumbPath, distanceToRhumb, crossTrack, mysticQuery, toWikidataPlaces, mergePlaces, DAMANHUR } from '../js/mystic.js';
 import { areaQuery } from '../js/scan.js';
 
 const rijeka = { lat: 45.3271, lng: 14.4422 };
@@ -315,10 +315,21 @@ test('mystic: great circles, synchronic candidates and famous lines', () => {
   near(sync.dPin, 522900, 500);
   const fam = famousLines(rijeka);
   assert.equal(fam[0].id, 'st-michael');
-  // Rijeka is roughly 280 km from the Sacra di San Michele – Monte Sant'Angelo leg.
-  assert.ok(fam[0].distanceFromPin > 200000 && fam[0].distanceFromPin < 350000, String(fam[0].distanceFromPin));
-  // On the line itself the distance is near zero.
-  assert.ok(famousLines({ lat: 48.6361, lng: -1.5115 })[0].distanceFromPin < 100);
+  // Rijeka is roughly 310 km from the rhumb line Skellig Michael – Mount Carmel.
+  assert.ok(fam[0].distanceFromPin > 250000 && fam[0].distanceFromPin < 350000, String(fam[0].distanceFromPin));
+  // At an end site the distance is near zero; Mont-Saint-Michel sits about 15 km off.
+  assert.ok(famousLines({ lat: 51.7720, lng: -10.5390 })[0].distanceFromPin < 100);
+  const eu = fam.find(f => f.id === 'st-michael');
+  near(eu.sites.find(s => s.name === 'Mont-Saint-Michel').offset, 15000, 2000);
+  near(eu.sites.find(s => s.name === 'Sacra di San Michele').offset, 7500, 1500);
+  // Michell's English line is straight on the globe; Glastonbury Tor is within ~1 km.
+  const en = fam.find(f => f.id === 'michael-mary');
+  assert.ok(en.sites.every(s => s.offset < 1500), JSON.stringify(en.sites.map(s => s.offset)));
+  // A rhumb path keeps one compass bearing: every step heads the same way on a Mercator map.
+  const rp = rhumbPath({ lat: 50, lng: 0 }, { lat: 40, lng: 20 }, 50000);
+  assert.ok(rp.length > 10);
+  near(distanceToRhumb(rp[5], rp[0], rp.at(-1)), 0, 200);
+  assert.equal(DAMANHUR.linesMeeting, 4);
 });
 
 test('mystic: Wikidata places merge without duplicates', () => {

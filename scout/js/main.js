@@ -963,7 +963,7 @@ function lineCard(l) {
     ? `${s.sites} sites in a ${formatDistance(s.length)} line, bearing ${s.bearing}°, on average ${s.meanError} m off the line`
     : l.type === 'synchronic'
       ? `Great circle from Damanhur at ${s.bearing}°, through ${s.sites} sacred sites here, within ${s.tolerance} m`
-      : `${formatDistance(l.distanceFromPin)} from your pin · ${s.sites} sanctuaries`;
+      : `${formatDistance(l.distanceFromPin)} from your pin · ${s.sites} sites, on average ${formatDistance(s.meanOffset)} off the line (${l.geometry === 'rhumb' ? 'constant compass bearing' : 'straight on the globe'})`;
   const sites = l.sites?.length ? `<details class="more"><summary>${l.type === 'famous' ? 'Sites on the line' : 'Sites on this line'}</summary><ul class="sites">${l.sites.map(x => `<li>${esc(x.name)}${x.label && x.label !== x.name ? ` <span class="muted">(${esc(x.label)}${x.marker ? ', marker' : ''})</span>` : ''}</li>`).join('')}</ul></details>` : '';
   return `
     <div class="item line-item${state.mysticActiveLine === l.id ? ' active' : ''}" data-line="${esc(l.id)}">
@@ -972,7 +972,7 @@ function lineCard(l) {
         <span class="title">${esc(l.name)} ${claimTag(l.claim)}</span>
         <span class="meta">${esc(meta)}</span>
         ${l.note ? `<span class="notes">${esc(l.note)}</span>` : ''}
-        <span class="links"><button class="ghost small" type="button" data-show-line="${esc(l.id)}">Show on map</button>${l.source ? `<a href="${esc(l.source)}" target="_blank" rel="noopener">Source</a>` : ''}</span>
+        <span class="links"><button class="ghost small" type="button" data-show-line="${esc(l.id)}">Show on map</button>${(l.sources || (l.source ? [{ label: 'Source', url: l.source }] : [])).map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('')}</span>
         ${sites}
       </span>
     </div>`;
@@ -992,7 +992,7 @@ function renderMystic() {
   const leyNote = ley.lines.length
     ? `${ley.lines.length} straight line${ley.lines.length === 1 ? '' : 's'} through 4 or more sites (at least 2 of them sacred), each site within ${ley.tolerance} m. The same test on random points in this area finds about ${chance}, so ${ley.lines.length > chance * 1.5 ? 'these stand out a little from chance' : 'chance alone explains lines like these'}.`
     : `No straight line passes through 4 or more of the ${ley.pool} sites here (random points would give about ${chance}).`;
-  const syncNote = sync.note || `Damanhur says three or four synchronic lines, the Earth's “energy rivers”, meet under its Hall of Spheres, ${formatDistance(sync.dPin)} from here, but it doesn't publish their routes. ${sync.lines.length ? 'These are great circles from the Hall that pass through the most sacred sites here: a computed guess.' : 'No great circle from the Hall passes through 3 or more sacred sites here.'}`;
+  const syncNote = sync.note || `Damanhur says four of its eighteen synchronic lines, the Earth's “energy rivers”, meet under its Hall of Spheres, ${formatDistance(sync.dPin)} from here. Their routes are drawn only in Falco Tarassaco's book “The Synchronic Lines” (2016), not published online. ${sync.lines.length ? 'These are great circles from the Hall that pass through the most sacred sites here: a computed guess.' : 'No great circle from the Hall passes through 3 or more sacred sites here.'}`;
   const list = m.places.filter(p => state.mysticFilter === 'all' || p.kind === state.mysticFilter);
   const told = m.places.filter(p => p.stories?.length);
   const storiesBlock = told.length || m.areaStories?.length ? `
@@ -1016,6 +1016,7 @@ function renderMystic() {
       <div class="list">${sync.lines.map(lineCard).join('')}</div>
       <h3>${icon('famous', 14)} Famous claimed lines</h3>
       <div class="list">${m.famous.map(lineCard).join('')}</div>
+      <p class="small-print muted">Hartmann and Curry grids are not drawn: dowsers say they find these nets of lines a few metres apart (Hartmann about 2 by 2.5 m, Curry running diagonally) on the spot, so no map of where they lie exists, and controlled dowsing tests have not shown they can be found reliably. <a href="https://en.wikipedia.org/wiki/Geobiology_(pseudoscience)" target="_blank" rel="noopener">More</a></p>
     </div>
     <div class="section mystic-places">
       <h3>${icon('mystic', 14)} Places <span class="count">${list.length}</span></h3>
