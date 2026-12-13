@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Photo Scout: find what to shoot, where to stand and where to park</title>
   <meta name="description" content="Pin any place in the world. Photo Scout finds free parking, things worth photographing, and the spots to shoot them from with your Canon R50 and 18–150 mm lens.">
-  <meta name="theme-color" content="#17211c">
+  <meta name="theme-color" content="#f6f3ec">
   <link rel="icon" href="../app-icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <link rel="preconnect" href="https://overpass-api.de" crossorigin>
@@ -34,121 +34,132 @@
       </fieldset>
       <fieldset class="menu-group" id="mapLayers">
         <legend>Show on the map</legend>
-        <label class="toggle"><input type="checkbox" data-maplayer="subjects" checked><span class="mk-dot history" aria-hidden="true"></span>Things to shoot</label>
-        <label class="toggle"><input type="checkbox" data-maplayer="parking" checked><span class="mk-dot free" aria-hidden="true"></span>Parking</label>
-        <label class="toggle"><input type="checkbox" data-maplayer="cameras" checked><span class="mk-dot camera" aria-hidden="true"></span>Camera positions</label>
-        <label class="toggle"><input type="checkbox" data-maplayer="mystic" checked><span class="mk-dot energy" aria-hidden="true"></span>Energy &amp; myth</label>
-        <label class="toggle"><input type="checkbox" data-maplayer="sun" checked><span class="mk-dot sunline" aria-hidden="true"></span>Sunrise and sunset direction</label>
-        <label class="toggle"><input type="checkbox" data-maplayer="area" checked><span class="mk-dot arealine" aria-hidden="true"></span>Search area circle</label>
+        <label class="toggle"><span class="mk-dot history" aria-hidden="true"></span>Things to shoot<input type="checkbox" role="switch" data-maplayer="subjects" checked></label>
+        <label class="toggle"><span class="mk-dot free" aria-hidden="true"></span>Parking<input type="checkbox" role="switch" data-maplayer="parking" checked></label>
+        <label class="toggle"><span class="mk-dot camera" aria-hidden="true"></span>Camera positions<input type="checkbox" role="switch" data-maplayer="cameras" checked></label>
+        <label class="toggle"><span class="mk-dot energy" aria-hidden="true"></span>Energy &amp; myth<input type="checkbox" role="switch" data-maplayer="mystic" checked></label>
+        <label class="toggle"><span class="mk-dot sunline" aria-hidden="true"></span>Sunrise and sunset<input type="checkbox" role="switch" data-maplayer="sun" checked></label>
+        <label class="toggle"><span class="mk-dot arealine" aria-hidden="true"></span>Search area<input type="checkbox" role="switch" data-maplayer="area" checked></label>
       </fieldset>
     </div>
   </div>
 
-  <aside class="panel" id="panel" aria-label="Photo Scout">
-    <button class="sheet-handle" id="sheetHandle" type="button" aria-label="Expand or collapse the panel"></button>
-    <header class="topbar">
-      <div class="brand-line">
-        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/></svg>
-        <h1>Photo Scout</h1>
+  <aside class="app" id="panel" aria-label="Photo Scout" data-view="intro">
+    <nav class="rail" aria-label="Sections">
+      <div class="rail-brand" title="Photo Scout">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="2"/></svg>
       </div>
-      <form id="searchForm" class="search" role="search" autocomplete="off">
-        <label class="visually-hidden" for="search">Search for a place</label>
-        <svg class="search-ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-        <input id="search" type="search" placeholder="Search a place or paste coordinates" enterkeyhint="search">
-        <button type="submit" class="search-go" aria-label="Search" title="Search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-      </form>
-      <button id="savedBtn" class="icon-btn saved-btn" type="button" title="Saved spots" aria-label="Saved spots"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span id="savedCount" class="count">0</span></button>
-      <ul id="searchResults" class="search-results" hidden></ul>
-      <div class="controls">
-        <label class="pill"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="2"/></svg><span class="visually-hidden">Search area</span><select id="radius">
-          <option value="1000">1 km</option>
-          <option value="2000" selected>2 km</option>
-          <option value="5000">5 km</option>
-          <option value="10000">10 km</option>
-        </select></label>
-        <label class="pill"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="visually-hidden">Shooting date</span><input id="date" type="date"></label>
-        <button id="locateBtn" class="pill pill-btn" type="button" title="Use my location" aria-label="Use my location"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="pill-label">Near me</span></button>
+      <div class="rail-tabs" role="tablist" aria-label="Results" aria-orientation="vertical">
+        <button role="tab" id="tab-shoot" aria-controls="panel-shoot" aria-selected="true"><span class="rail-ic" data-icon="camera"></span><span class="rail-label">Shoot</span><span class="count" id="shootCount">…</span></button>
+        <button role="tab" id="tab-park" aria-controls="panel-park" aria-selected="false" tabindex="-1"><span class="rail-ic" data-icon="parking"></span><span class="rail-label">Park</span><span class="count" id="parkCount">…</span></button>
+        <button role="tab" id="tab-views" aria-controls="panel-views" aria-selected="false" tabindex="-1" title="Views of here"><span class="rail-ic" data-icon="nature"></span><span class="rail-label">Views</span><span class="count" id="viewsCount">…</span></button>
+        <button role="tab" id="tab-mystic" aria-controls="panel-mystic" aria-selected="false" tabindex="-1" title="Energy &amp; myth"><span class="rail-ic" data-icon="mystic"></span><span class="rail-label">Energy</span><span class="count" id="mysticCount" hidden></span></button>
       </div>
-    </header>
+      <button id="savedBtn" class="rail-item" type="button" title="Saved spots"><span class="rail-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></span><span class="rail-label">Saved</span><span id="savedCount" class="count">0</span></button>
+    </nav>
 
-    <div class="scroll" id="scroll">
-      <section id="introView" class="view">
-        <p class="lede">Pin a place. Park, see what's worth shooting, and where to stand.</p>
-        <ol class="steps">
-          <li><span class="step-ic">1</span><span><strong>Drop a pin</strong> anywhere on the map, or search for a place.</span></li>
-          <li><span class="step-ic">2</span><span><strong>Shoot:</strong> statues, churches, castles, hills and viewpoints, ranked by how photogenic they are.</span></li>
-          <li><span class="step-ic">3</span><span><strong>Park:</strong> the nearest free car parks first, then ones to check on site.</span></li>
-          <li><span class="step-ic">4</span><span><strong>Stand here:</strong> pick a subject for camera positions with a sightline, the focal length for your 18–150 mm, and the best light.</span></li>
-        </ol>
-        <h3 class="group-title">Map key</h3>
-        <div class="legend" id="legend"></div>
-        <p class="muted small-print">Data comes live from OpenStreetMap, Wikipedia, Wikimedia Commons and Open-Meteo. Always check access and parking signs on site.</p>
-      </section>
+    <div class="sheet">
+      <button class="sheet-handle" id="sheetHandle" type="button" aria-label="Expand or collapse the panel"></button>
+      <header class="finder">
+        <form id="searchForm" class="search" role="search" autocomplete="off">
+          <label class="visually-hidden" for="search">Search for a place</label>
+          <svg class="search-ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+          <input id="search" type="search" placeholder="Where are you shooting?" enterkeyhint="search">
+          <button type="submit" class="search-go" aria-label="Search" title="Search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+        </form>
+        <ul id="searchResults" class="search-results" hidden></ul>
+        <div class="finder-controls">
+          <label class="pill"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="2"/></svg><span class="visually-hidden">Search area</span><select id="radius">
+            <option value="1000">1 km</option>
+            <option value="2000" selected>2 km</option>
+            <option value="5000">5 km</option>
+            <option value="10000">10 km</option>
+          </select></label>
+          <label class="pill"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="visually-hidden">Shooting date</span><input id="date" type="date"></label>
+          <button id="locateBtn" class="pill pill-btn" type="button" title="Use my location" aria-label="Use my location"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="pill-label">Near me</span></button>
+        </div>
+      </header>
 
-      <section id="placeView" class="view" hidden>
-        <div class="place-head">
-          <div class="place-title">
-            <h2 id="placeName">Dropped pin</h2>
-            <p class="eyebrow" id="placeCoords"></p>
+      <div class="scroll" id="scroll">
+        <section id="introView" class="view">
+          <p class="kicker">Photo Scout</p>
+          <h2 class="hero-title">Find the shot before you leave home.</h2>
+          <p class="lede">Tap anywhere on the map or search a place. You get what's worth shooting, where to stand, the light, and where to park.</p>
+          <div class="features">
+            <div class="feature"><span class="feature-ic" data-icon="camera"></span><div><b>Shoot</b><span>Statues, churches, castles and viewpoints, ranked by how photogenic they are.</span></div></div>
+            <div class="feature"><span class="feature-ic" data-icon="pin"></span><div><b>Stand here</b><span>Camera spots with a clear sightline and the focal length for your 18–150 mm.</span></div></div>
+            <div class="feature"><span class="feature-ic" data-icon="long"></span><div><b>Light</b><span>Golden and blue hour, cloud and wind, plus an ND calculator for long exposures.</span></div></div>
+            <div class="feature"><span class="feature-ic" data-icon="parking"></span><div><b>Park</b><span>The nearest free car parks first, then ones to check on site.</span></div></div>
           </div>
-          <div class="place-actions">
-            <button id="sharePlace" class="icon-btn" type="button" title="Copy link" aria-label="Copy link"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
-            <button id="savePlace" class="icon-btn" type="button" title="Save this place" aria-label="Save this place"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
+          <details class="key">
+            <summary>Map key</summary>
+            <div class="legend" id="legend"></div>
+          </details>
+          <p class="small-print muted">Data comes live from OpenStreetMap, Wikipedia, Wikimedia Commons and Open-Meteo. Always check access and parking signs on site.</p>
+        </section>
+
+        <section id="placeView" class="view" hidden>
+          <div class="place-head">
+            <div class="place-title">
+              <p class="kicker" id="placeCoords"></p>
+              <h2 id="placeName">Dropped pin</h2>
+            </div>
+            <div class="place-actions">
+              <button id="sharePlace" class="icon-btn" type="button" title="Copy link" aria-label="Copy link"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
+              <button id="savePlace" class="icon-btn" type="button" title="Save this place" aria-label="Save this place"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
+            </div>
           </div>
-        </div>
-        <div id="lightStrip" class="light-strip" aria-live="polite"></div>
+          <div id="lightStrip" class="light-strip" aria-live="polite"></div>
 
-        <div class="tabs" role="tablist" aria-label="Results">
-          <button role="tab" id="tab-shoot" aria-controls="panel-shoot" aria-selected="true"><span class="tab-ic" data-icon="camera"></span><span class="tab-label">Shoot</span> <span class="count" id="shootCount">…</span></button>
-          <button role="tab" id="tab-park" aria-controls="panel-park" aria-selected="false" tabindex="-1"><span class="tab-ic" data-icon="parking"></span><span class="tab-label">Park</span> <span class="count" id="parkCount">…</span></button>
-          <button role="tab" id="tab-views" aria-controls="panel-views" aria-selected="false" tabindex="-1" title="Views of here"><span class="tab-ic" data-icon="nature"></span><span class="tab-label">Views</span> <span class="count" id="viewsCount">…</span></button>
-          <button role="tab" id="tab-mystic" aria-controls="panel-mystic" aria-selected="false" tabindex="-1" title="Energy &amp; myth"><span class="tab-ic" data-icon="mystic"></span><span class="tab-label">Energy</span> <span class="count" id="mysticCount" hidden></span></button>
-        </div>
-
-        <div role="tabpanel" id="panel-shoot" aria-labelledby="tab-shoot">
-          <div class="filters" id="chips" role="group" aria-label="Filter subjects"></div>
-          <div id="shootList" class="list" aria-live="polite"></div>
-        </div>
-        <div role="tabpanel" id="panel-park" aria-labelledby="tab-park" hidden>
-          <p class="hint">Free first, then "check on site" (fee not mapped), then paid. Straight-line distance from the pin.</p>
-          <div id="parkList" class="list" aria-live="polite"></div>
-        </div>
-        <div role="tabpanel" id="panel-views" aria-labelledby="tab-views" hidden>
-          <p class="hint">Spots with a view back onto this place: viewpoints, high ground, piers and bridges, checked for a terrain sightline. Numbered on the map as camera pins.</p>
-          <div id="townViews" class="list" aria-live="polite"></div>
-        </div>
-        <div role="tabpanel" id="panel-mystic" aria-labelledby="tab-mystic" hidden>
-          <div id="mysticIntro" class="callout">
-            <p>Energy places, ley lines, Damanhur's synchronic lines, holy wells, standing stones, shrines, folklore names and odd places. These are traditions and beliefs, labelled as <b>traditional</b>, <b>claimed</b> or <b>computed</b>, not facts.</p>
-            <button id="mysticBtn" class="primary wide" type="button">Find energy places and lines</button>
-            <p class="small-print muted">Loads only when you ask, so it never slows down the first results. Once on, it also loads for your next pins, after everything else.</p>
+          <div role="tabpanel" id="panel-shoot" aria-labelledby="tab-shoot">
+            <div class="panel-head"><h3>Worth shooting</h3></div>
+            <div class="filters" id="chips" role="group" aria-label="Filter subjects"></div>
+            <div id="shootList" class="list" aria-live="polite"></div>
           </div>
-          <div class="chips" id="mysticChips" role="group" aria-label="Filter energy and myth places" hidden></div>
-          <div id="mysticBody" aria-live="polite"></div>
-        </div>
-      </section>
+          <div role="tabpanel" id="panel-park" aria-labelledby="tab-park" hidden>
+            <div class="panel-head"><h3>Parking</h3></div>
+            <p class="hint">Free first, then "check on site" (fee not mapped), then paid. Straight-line distance from the pin.</p>
+            <div id="parkList" class="list" aria-live="polite"></div>
+          </div>
+          <div role="tabpanel" id="panel-views" aria-labelledby="tab-views" hidden>
+            <div class="panel-head"><h3>Views of here</h3></div>
+            <p class="hint">Spots with a view back onto this place: viewpoints, high ground, piers and bridges, checked for a terrain sightline. Numbered on the map as camera pins.</p>
+            <div id="townViews" class="list" aria-live="polite"></div>
+          </div>
+          <div role="tabpanel" id="panel-mystic" aria-labelledby="tab-mystic" hidden>
+            <div class="panel-head"><h3>Energy &amp; myth</h3></div>
+            <div id="mysticIntro" class="callout">
+              <p>Energy places, ley lines, Damanhur's synchronic lines, holy wells, standing stones, shrines, folklore names and odd places. These are traditions and beliefs, labelled as <b>traditional</b>, <b>claimed</b> or <b>computed</b>, not facts.</p>
+              <button id="mysticBtn" class="primary wide" type="button">Find energy places and lines</button>
+              <p class="small-print muted">Loads only when you ask, so it never slows down the first results. Once on, it also loads for your next pins, after everything else.</p>
+            </div>
+            <div class="chips" id="mysticChips" role="group" aria-label="Filter energy and myth places" hidden></div>
+            <div id="mysticBody" aria-live="polite"></div>
+          </div>
+        </section>
 
-      <section id="subjectView" class="view" hidden>
-        <button id="backBtn" class="ghost small back" type="button">← Back to results</button>
-        <div id="subjectBody"></div>
-      </section>
+        <section id="subjectView" class="view" hidden>
+          <button id="backBtn" class="back" type="button">← Back to results</button>
+          <div id="subjectBody"></div>
+        </section>
 
-      <section id="savedView" class="view" hidden>
-        <button id="savedBack" class="ghost small back" type="button">← Back</button>
-        <h2>Saved spots</h2>
-        <p class="muted">Kept in this browser. Export them as GPX for your phone's maps app.</p>
-        <div class="row">
-          <button id="exportGpx" class="primary" type="button">Export GPX</button>
-        </div>
-        <div id="savedList" class="list"></div>
-      </section>
+        <section id="savedView" class="view" hidden>
+          <button id="savedBack" class="back" type="button">← Back</button>
+          <h2>Saved spots</h2>
+          <p class="muted">Kept in this browser. Export them as GPX for your phone's maps app.</p>
+          <div class="row">
+            <button id="exportGpx" class="primary" type="button">Export GPX</button>
+          </div>
+          <div id="savedList" class="list"></div>
+        </section>
 
-      <footer class="attribution">
-        Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors ·
-        Tiles <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> ·
-        Terrain and weather <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (Copernicus DEM) ·
-        Photos and history from Wikimedia, each linked to its licence.
-      </footer>
+        <footer class="attribution">
+          Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors ·
+          Tiles <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> ·
+          Terrain and weather <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (Copernicus DEM) ·
+          Photos and history from Wikimedia, each linked to its licence.
+        </footer>
+      </div>
     </div>
   </aside>
 

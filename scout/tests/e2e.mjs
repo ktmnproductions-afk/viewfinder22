@@ -321,10 +321,12 @@ try {
   const box = await m.$eval('#panel', el => el.getBoundingClientRect().toJSON());
   check('phone: panel is a bottom sheet', box.bottom >= 840 && box.top > 300, JSON.stringify(box));
   await m.screenshot({ path: `${shots}/4-phone.png` });
-  const tabsFit = await m.$eval('.tabs', el => el.scrollWidth <= el.clientWidth + 1);
-  check('phone: all four result tabs fit', tabsFit);
+  const tabsFit = await m.$$eval('[role=tab], #savedBtn', els => els.every(e => { const r = e.getBoundingClientRect(); return r.width > 40 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }));
+  check('phone: all four result tabs and Saved fit in the bottom bar', tabsFit);
+  const searchBox = await m.$eval('#search', el => el.getBoundingClientRect().toJSON());
+  check('phone: search floats at the top of the map', searchBox.top < 80, JSON.stringify(searchBox));
   await m.goto(`${BASE}/scout/`);
-  await m.waitForSelector('#legend .legend-item');
+  await m.waitForSelector('#introView .feature');
   await m.click('#sheetHandle');
   await m.screenshot({ path: `${shots}/7-phone-start.png` });
 } finally {
