@@ -39,19 +39,19 @@ const S = {
 export const LORE = [
   {
     id: 'kastav-zudika', title: 'Žudika: the tower where Kastav’s witches were executed', kind: 'witch', claim: 'history', when: 'April 1716',
-    place: 'Žudika tower, Kastav', match: /žudika|zudika/i, lat: 45.37253, lng: 14.34793, near: 60,
+    place: 'Žudika tower, Kastav', match: /žudika|zudika/i, lat: 45.37433, lng: 14.34787, near: 40,
     text: 'Žudika is the tallest of Kastav’s towers, restored in 2019. Its name is usually traced to the Italian giudicare, “to judge”: punishments were carried out here, from whippings to executions. On 3 April 1716 a court under captain Domenico Pessi, acting for the Jesuits who then held the Kastav lordship, condemned seven men and seven women of Kastav as witches. Among the names in the record (the spellings are uncertain) are Antun Zamlić, Matija Trinajstić, Petar Puhar, Jelena Kućel, Ana Mihelić and three women called Kata. They were accused of meeting at night, denying the Holy Trinity and making a pact with an evil spirit, of harming births, cattle, vineyards and crops, of raising storms and of digging up the dead. The sentence was to be cut down with a sabre and then burned, and the record adds “and so it was done”. Historians read the trial as a warning to a town that revolted against its Jesuit lords again and again (1638, 1666, 1684, 1695, 1709 and later). It was the largest witch trial of the Kastav lordship, which also held smaller ones in Veprinac and Mošćenice.',
     sources: [S.muzur, S.poducku, S.cvergla],
   },
   {
     id: 'kastav-lokvina', title: 'Lokvina: “Si smo ga!”, the drowned captain', kind: 'legend', claim: 'history', when: '1666',
-    place: 'Lokvina, Kastav', match: /lokvin/i, lat: 45.37274, lng: 14.34858, near: 50,
+    place: 'Lokvina, Kastav', match: /lokvin/i, lat: 45.37335, lng: 14.34837, near: 30,
     text: 'Lokvina is the old square with the town cistern (lokva, a pond or well). In 1666, during one of the risings against the Jesuit lordship, the people of Kastav dragged the greedy captain Frano Morelli out of the Kaštel and drowned him in the Lokvina well. When judges came from Vienna and Trieste to find the guilty, every Kastav man answered “Si smo ga!” (“We all did it!”). Those with no proof against them were made to wear a rope around the neck and were nicknamed obešenjaki, “the hanged ones”. A record of the event is set on the Lokvina cistern. (This is a captain’s drowning, not a witch’s: the witches of 1716 were executed at Žudika.)',
     sources: [S.zavicaj, S.muzur],
   },
   {
     id: 'kastav-crekvina', title: 'Crekvina: the church a widow cursed', kind: 'legend', claim: 'traditional',
-    place: 'Crekvina, Kastav', match: /crekvin/i, lat: 45.37235, lng: 14.35027, near: 60,
+    place: 'Crekvina, Kastav', match: /crekvin/i, lat: 45.37390, lng: 14.34845, near: 25,
     text: 'Crekvina is the roofless shell of the great church of St Mary that the Jesuits began in Kastav and never finished. The legend says the villagers were forced to haul the stone, and the sand from the bay of Preluk, hours away on foot. A widow with four children begged the Jesuit overseer to spare her and was whipped instead. When the church was almost roofed she stood by a pillar and cursed it, and the church fell. She walked out unharmed and found white bread in her sack. The walls are still standing, and today they frame open-air concerts and the Kastav Summer of Culture.',
     sources: [S.zavicaj, S.fumic],
   },
@@ -63,7 +63,7 @@ export const LORE = [
   },
   {
     id: 'kastav-teuta', title: 'Castua, the “pure” town of Queen Teuta', kind: 'legend', claim: 'traditional',
-    place: 'Kastav old town', match: /^kastav$|kaštel|sv\.? jelen|jelena križarica/i, lat: 45.37244, lng: 14.34902, near: 120, within: 400,
+    place: 'Kastav old town', match: /^kastav$/i, lat: 45.37317, lng: 14.34872, near: 60, within: 600,
     text: 'The legend says the Illyrian queen Teuta ruled Liburnia from here. When a knight tried to assault a girl in the town, she decreed that no knight without honour could ever enter it, and so the town was called Casta, “pure”, which became Castua and Kastav. St Jerome is said to have praised her for it. The old town is also the heart of the Kastav witch trials (Žudika tower, 1716) and of the Lokvina rising (1666).',
     sources: [S.zavicaj],
   },
@@ -93,43 +93,43 @@ export const LORE = [
   },
   {
     id: 'trsat-holy-house', title: 'Trsat: where angels set down the House of Nazareth', kind: 'legend', claim: 'traditional', when: 'May 1291',
-    place: 'Sanctuary of Our Lady of Trsat', match: /gospe trsatske|trsatsk|our lady of trsat|svetište/i, lat: 45.33163, lng: 14.45515, near: 120, within: 800,
+    place: 'Sanctuary of Our Lady of Trsat', match: /crkva gospe trsatske|svetište majke božje trsatske|our lady of trsat/i, lat: 45.33111, lng: 14.45718, near: 50, within: 400,
     text: 'In May 1291, the legend says, angels carried the house of Mary from Nazareth to Trsat hill. It stayed here three years, then vanished and was found at Loreto in Italy, where it still stands. Nikola Frankopan is said to have sent men to Nazareth to measure the foundations, and they matched. To console Trsat for its loss, Pope Urban V sent a painting of the Virgin in 1367, believed to be by St Luke, and Martin Frankopan added a nave in 1453 to house it. The sanctuary is still Croatia’s oldest Marian pilgrimage site.',
     sources: [S.trsat],
   },
   {
     id: 'trsat-basilisk', title: 'The basilisk of Trsat castle', kind: 'legend', claim: 'traditional',
-    place: 'Trsat castle', match: /gradina trsat|trsat castle|trsatsk[ai] gradin|nugent|mir junaka/i, lat: 45.33224, lng: 14.45694, near: 80, within: 900,
+    place: 'Trsat castle', match: /trsatski kaštel|trsat castle|gradina trsat|mir junaka/i, lat: 45.33249, lng: 14.45542, near: 60, within: 900,
     text: 'In the castle courtyard, in front of Count Laval Nugent’s mausoleum (a Doric temple he called the Temple of Peace of Heroes), crouches a basilisk by the sculptor Anton Dominik Fernkorn. Locals call it the Trsat dragon (zmaj), and Rijeka has its own dragon legend.',
     sources: [S.mojaRijeka, S.trsat],
   },
   {
     id: 'grobnik-morcic', title: 'Grobnik field: the stones from the sky and the morčić', kind: 'legend', claim: 'traditional',
-    place: 'Grobničko polje', match: /grobni[cč]k[oa] polj/i, lat: 45.3786, lng: 14.5373, near: 1500, within: 4000,
+    place: 'Grobničko polje', match: /^grobni[cč]ko polje$/i, lat: 45.3786, lng: 14.5373, near: 1500, within: 4000,
     text: 'When the Turks threatened Rijeka across the Grobnik field, the legend says the women of Rijeka prayed, and stones fell from the sky and crushed the army. Only the turbans were left on the field, and Rijeka’s jewellers made them into the morčić, the black-faced figure in a turban that became the city’s symbol. Sailors wore morčić earrings for protection at sea. (An older tradition puts a great victory over the Tatars on the same field in 1242.)',
     sources: [S.mojaRijeka],
   },
   {
     id: 'opatija-vampire', title: 'Opatija’s vampire, staked in 1881', kind: 'witch', claim: 'history', when: '17 June 1881',
-    place: 'Old Opatija cemetery (by St James’ church)', match: /sv\.? jakov|st\.? james|svetog jakova/i, lat: 45.33765, lng: 14.30617, near: 120, within: 300,
+    place: 'Old Opatija cemetery (by St James’ church)', match: /sv\.? jakov|st\.? james|svetog jakova/i, lat: 45.33560, lng: 14.30700, near: 120, within: 400,
     text: 'Opatija’s first cemetery lay near St James’ church, about where the Juraj Šporer pavilion stands. On 17 June 1881 Pasquale Jačić, a town councillor who ran Opatija’s first public bath, paid a servant (Antun Benčina) and the gravedigger (Ivan Franković) a forint each to dig up Ivan Varljen, said to walk as a vampire. They drove a stake through him, cut his tendons and buried him face down. The gravedigger confessed, all three got two to three months in prison, and Jačić kept his seat on the council. Two years later the Hotel Kvarner opened, and in 1885 the cemetery was moved to make room for hotels.',
     sources: [S.muzur],
   },
   {
     id: 'veprinac-trials', title: 'Veprinac: witch trials of the Kastav lordship', kind: 'witch', claim: 'history', when: 'early 18th century',
-    place: 'Veprinac', match: /^veprinac$/i, lat: 45.3243, lng: 14.2813, near: 400, within: 1500,
+    place: 'Veprinac', match: /^veprinac$/i, lat: 45.33527, lng: 14.27622, near: 300, within: 1500,
     text: 'Veprinac belonged to the Kastav lordship, which reached from Kastav to Brseč. Besides the great trial of 1716 in Kastav, smaller witch trials were held here and in Mošćenice, under the same courts and the same charges: night meetings, spells on births, cattle and crops, storms and graves.',
     sources: [S.muzur],
   },
   {
     id: 'moscenice-trials', title: 'Mošćenice: witch trials of the Kastav lordship', kind: 'witch', claim: 'history', when: 'early 18th century',
-    place: 'Mošćenice', match: /^mošćenice$/i, lat: 45.2302, lng: 14.2497, near: 400, within: 1500,
+    place: 'Mošćenice', match: /^mošćenice$/i, lat: 45.22668, lng: 14.24874, near: 300, within: 1500,
     text: 'Mošćenice belonged to the Kastav lordship, which reached from Kastav to Brseč. Besides the great trial of 1716 in Kastav, smaller witch trials were held here and in Veprinac, under the same courts and the same charges: night meetings, spells on births, cattle and crops, storms and graves.',
     sources: [S.muzur],
   },
   {
     id: 'trebisca-perun', title: 'Trebišća and Perun: the old gods above Mošćenička Draga', kind: 'legend', claim: 'traditional',
-    place: 'Trebišća and Perun hill', match: /trebiš|^perun$/i, lat: 45.2502, lng: 14.2411, near: 800, within: 3000,
+    place: 'Trebišća and Perun hill', match: /^trebišća$|^perun$/i, lat: 45.25526, lng: 14.21747, near: 600, within: 3000,
     text: 'Trebišća is an abandoned village with a ruined mill in a canyon under Učka; the name is read as coming from treba, an old Slavic word for sacrifice. Above it rises Perun (880 m), the mountain of the Slavic sky and thunder god, who made thunder by grinding the mill’s stones. Below, in the caves under Potoki at the rock called Volovski kuk, lived Veles, god of the underworld and cattle. Their battle, and Mokoš, tied to the Baba stone and “Babin grob”, make up the reconstructed sacred landscape that the Mythical Park trail follows.',
     sources: [S.mitski],
   },
@@ -163,12 +163,14 @@ export function curatedInArea(origin, radius, mapped = []) {
 // ---------- Wikipedia ----------
 
 // Words that mark a sentence as a story, per language (stems, matched case-free).
+// A bare "legend" is not enough ("a legend of Croatian pop music"): it has to
+// be told as one ("according to legend", "prema legendi", "legenda kaže").
 export const LORE_WORDS = {
-  en: 'legend|folklore|folk tale|witch|sorcer|devil|satan|demon|dragon|ghost|haunt|fairy|fairies|giant|vampire|werewolf|myth|miracul|curse|superstition|pagan|treasure',
-  hr: 'legend|predaj|pripovijed|vješti|vjesti|štrig|strig|coprnic|vrag|vražj|đavl|đavao|sotona|zmaj|vila |vile |vilin|div |divov|vampir|vukodlak|krsnik|mitološ|mit |mitu |mitov|čudo|čudes|čudotvor|ukleti|kletv|prokle|blago|poganski|perun|veles|mokoš',
-  sl: 'legend|pripovedk|čarovnic|copern|hudič|vrag|zmaj|vil[ae] |velikan|ajd|vampir|mit |čudež|zaklad|poganski',
-  it: 'leggend|strega|streghe|stregon|diavol|demonio|drago |fata |fate |gigant|fantasm|vampir|mito |miracol|maledi|tesoro|pagan',
-  de: 'sage |sagen|legende|hexe|teufel|drache|riese|gespenst|spuk|vampir|mythos|wunder|fluch|schatz|heidn',
+  en: 'according to (a |the )?(local )?legend|legend (says|has it|tells|goes|holds)|the legend of|folklore|folk tale|witch|sorcer|devil|satan|demon|dragon|ghost|haunt|fairy|fairies|giants?\\b|vampire|werewolf|mythical|miracul|cursed|superstition|pagan',
+  hr: 'prema legend|po legend|legenda kaže|legenda govori|legenda priča|kaže legenda|govori legenda|predaj[aie]|pučk[aio]|narodn[aio] (vjerovanj|priče|pripovijet)|vješti|štrig|coprnic|vrag|vražj|đavl|đavao|sotona|zmaj|vil[ae] |vilin|divov|vampir|vukodlak|krsnik|mitološ|mitsk|čudotvor|ukleti|kletv|prokle|poganski|perun|veles|mokoš',
+  sl: 'po legendi|legenda pravi|pripovedk|ljudsko izročilo|čarovnic|copern|hudič|zmaj|vil[ae] |velikan|ajd[io]|vampir|mitološ|čudež|poganski',
+  it: 'secondo la leggenda|la leggenda (narra|vuole|racconta)|strega|streghe|stregon|diavol|demonio|drago |fata |fate |gigant|fantasm|vampir|mitolog|miracol|maledi|pagan',
+  de: 'der sage nach|einer sage|die sage|sagen|legende nach|hexe|teufel|drache|riese|gespenst|spuk|vampir|wunderwirk|fluch|heidn',
 };
 const SEARCH_TERMS = {
   en: 'legend OR folklore OR witch OR witches OR devil OR dragon OR ghost OR myth',
@@ -209,7 +211,7 @@ export function loreSentences(text, lang = 'en', { max = 6 } = {}) {
   all.forEach((s, i) => {
     if (keep.size >= max * 2) return;
     // "Legend" also names map keys and sports clubs; skip those.
-    if (re.test(s) && !/\blegend(a|e)? (karte|map)|map legend|legende karte/i.test(s)) { keep.add(i); if (all[i + 1] && all[i + 1].length < 260) keep.add(i + 1); }
+    if (re.test(s)) { keep.add(i); if (all[i + 1] && all[i + 1].length < 260) keep.add(i + 1); }
   });
   return [...keep].sort((a, b) => a - b).slice(0, max).map(i => all[i]);
 }

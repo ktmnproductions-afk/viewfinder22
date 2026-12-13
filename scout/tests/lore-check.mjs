@@ -23,13 +23,14 @@ try {
   const R = 6371000, rad = d => d * Math.PI / 180;
   const dist = (a, b) => 2 * R * Math.asin(Math.sqrt(Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2));
   // One small request per story, one at a time (a union of all of them timed out).
-  for (const l of LORE.filter(l => l.match)) {
+  const only = process.argv.slice(2);
+  for (const l of LORE.filter(l => l.match && (!only.length || only.includes(l.id)))) {
     const rx = l.match.source.replace(/\\\./g, '[.]').replace(/"/g, '');
-    const q = `[out:json][timeout:25];nwr(around:${l.within || 500},${l.lat},${l.lng})[name];out center tags qt;`;
+    const q = `[out:json][timeout:40];nwr(around:${l.within || 500},${l.lat},${l.lng})[name];out center tags qt;`;
     const res = await page.evaluate(async ({ host, q }) => {
       for (const h of [host, 'https://overpass-api.de/api/interpreter']) {
         try {
-          const r = await fetch(h, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(30000) });
+          const r = await fetch(h, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(45000) });
           const text = await r.text();
           if (r.ok && text.startsWith('{')) return JSON.parse(text);
           console.log(`${h}: HTTP ${r.status} ${text.replace(/\s+/g, ' ').slice(0, 200)}`);
@@ -68,6 +69,7 @@ try {
   for (const [name, p] of [['Kastav', { lat: 45.37244, lng: 14.34902 }], ['Rijeka', { lat: 45.3271, lng: 14.4422 }]]) {
     const out = await page.evaluate(async p => {
       const m = await import('/scout/js/lore.js');
+      for (const l of m.langsFor(p)) console.log(`search ${l}: ${(await m.searchNear(l, p, 6000, { limit: 15 }).catch(e => ['ERROR ' + e.message])).join(' | ')}`);
       const list = await m.wikiLegendsInArea(p, 6000).catch(e => [{ title: 'ERROR ' + e.message, text: '' }]);
       return list.map(s => `${s.kind.padEnd(6)} ${s.title}: ${s.text.slice(0, 160)}`);
     }, p);
