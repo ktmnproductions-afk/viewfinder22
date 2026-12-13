@@ -145,7 +145,7 @@ function addOverlayLayers() {
     if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty });
   }
   const add = layer => { if (!map.getLayer(layer.id)) map.addLayer(layer); };
-  add({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#d9f36b', 'line-width': 2, 'line-dasharray': [2, 2], 'line-opacity': .8 } });
+  add({ id: 'area-line', type: 'line', source: 'area', paint: { 'line-color': '#e2572b', 'line-width': 2, 'line-dasharray': [2, 2], 'line-opacity': .8 } });
   add({ id: 'sun-line', type: 'line', source: 'sun', paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-opacity': .85 } });
   add({ id: 'wedge-fill', type: 'fill', source: 'wedges', paint: { 'fill-color': '#5fb8ff', 'fill-opacity': ['case', ['get', 'active'], .28, .1] } });
   add({ id: 'wedge-line', type: 'line', source: 'wedges', paint: { 'line-color': '#5fb8ff', 'line-width': ['case', ['get', 'active'], 2, 1], 'line-opacity': .8 } });
@@ -223,6 +223,7 @@ function markerButton(cls, text, title) {
 // ---------- Views ----------
 function show(view) {
   state.view = view;
+  $('panel').dataset.view = view;
   for (const v of ['intro', 'place', 'subject', 'saved']) $(`${v}View`).hidden = v !== view;
   $('scroll').scrollTop = 0;
   if (view !== 'subject') clearMarkers('cameras');
@@ -721,7 +722,7 @@ function focusVantage(i, list, target) {
 
 function mapPadding() {
   const mobile = matchMedia('(max-width: 720px)').matches;
-  return mobile ? { top: 60, bottom: window.innerHeight * 0.55, left: 30, right: 30 } : { top: 60, bottom: 60, left: 440, right: 60 };
+  return mobile ? { top: 150, bottom: window.innerHeight * 0.55, left: 30, right: 30 } : { top: 60, bottom: 60, left: 520, right: 70 };
 }
 
 // ---------- Saved ----------
@@ -767,18 +768,23 @@ function selectTab(name) {
 }
 tabs.forEach((t, i) => {
   $(`tab-${t}`).addEventListener('click', () => {
+    if (!state.pin) { toast('Drop a pin on the map or search a place first.'); return; }
+    if (state.view !== 'place') { state.subjectCtrl?.abort(); state.vantages = []; show('place'); }
+    $('panel').classList.remove('collapsed');
     selectTab(t);
     if (t === 'views' && state.townVantages.length) fitToViews(state.townVantages, state.pin);
     if (t === 'mystic' && state.mystic) fitToMystic();
   });
   $(`tab-${t}`).addEventListener('keydown', e => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-    selectTab(next);
+    const fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown', back = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+    if (!fwd && !back) return;
+    e.preventDefault();
+    const next = tabs[(i + (fwd ? 1 : tabs.length - 1)) % tabs.length];
+    $(`tab-${next}`).click();
     $(`tab-${next}`).focus();
   });
 });
-document.querySelectorAll('.tab-ic[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon, 16); });
+document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon, el.classList.contains('rail-ic') ? 20 : 18); });
 const chip = l => `<button class="chip" type="button" aria-pressed="${l.id === 'all'}" data-cat="${l.id}">${l.id === 'all' ? '' : icon(l.id, 12) + ' '}${esc(l.label)}</button>`;
 $('chips').innerHTML = LAYER_GROUPS.map(g => `
   <div class="filter-row"><span class="filter-label">${esc(g.label)}</span><div class="chips">${(g.id === 'subject' ? [LAYERS[0]] : []).concat(LAYERS.filter(l => l.group === g.id)).map(chip).join('')}</div></div>`).join('');
