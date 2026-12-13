@@ -14,6 +14,7 @@ import { overpass, fetchJSON } from './api.js';
 import { bboxOf } from './places.js';
 import { distance, bearing, destination, EARTH_RADIUS } from './geo.js';
 import { snapPoint } from './scan.js';
+import { curatedInArea, wikiLegendsInArea } from './lore.js';
 
 // Twice the pin's area (alignments need room), within limits that keep the
 // request inside what the free servers answer in time.
@@ -32,13 +33,15 @@ export const MYSTIC_KINDS = {
   myth: { label: 'Folklore place names', one: 'Folklore name', claim: 'traditional', lineWeight: 2 },
   energy: { label: 'Claimed energy places', one: 'Energy place', claim: 'claimed', lineWeight: 3 },
   curiosity: { label: 'Odd places & curiosities', one: 'Curiosity', claim: 'traditional', lineWeight: 1 },
+  witch: { label: 'Witches, trials & vampires', one: 'Witch lore', claim: 'traditional', lineWeight: 2 },
+  legend: { label: 'Legends & folk tales', one: 'Legend', claim: 'traditional', lineWeight: 2 },
 };
 export const MYSTIC_LINE_TYPES = {
   ley: { label: 'Ley-style alignments', claim: 'computed' },
   synchronic: { label: 'Synchronic line candidates', claim: 'computed' },
   famous: { label: 'Famous claimed lines', claim: 'claimed' },
 };
-export const CLAIM_LABEL = { traditional: 'Traditional', claimed: 'Claimed', computed: 'Computed' };
+export const CLAIM_LABEL = { traditional: 'Traditional', claimed: 'Claimed', computed: 'Computed', history: 'History' };
 
 // Old Slavic gods (the Perun–Veles–Mokoš "sacred landscape" studied by Belaj and
 // Pleterski), fairies, witches and devils in place names across Europe.
@@ -319,7 +322,7 @@ export function uniqueSites(list, within = 2000) {
 /** Ley-style lines through the area's sites, as MysticLines. */
 export function leyLines(places, markers, origin, radius) {
   // Keep the work bounded (the test is n³): sacred places first, then markers.
-  const pool = uniqueSites([...places.filter(p => p.kind !== 'curiosity'), ...markers]).slice(0, 220);
+  const pool = uniqueSites([...places.filter(p => p.kind !== 'curiosity' && p.lineWeight > 0), ...markers]).slice(0, 220);
   const opts = { minPoints: 4, minLength: Math.min(3000, radius / 3), tolerance: Math.max(40, Math.min(90, radius / 150)) };
   const lines = detectAlignments(pool, origin, opts);
   const chance = chanceAlignments(pool, origin, radius, opts);
@@ -474,17 +477,66 @@ export function synchronicCandidates(places, origin, radius, { tolerance = 150, 
   return { lines, dPin };
 }
 
+/**
+ * Add the area's stories: hand-written local legends and Wikipedia articles
+ * that tell one. A story about a place already on the list is attached to it;
+ * otherwise it becomes a place of its own (kind 'witch' or 'legend').
+ * Returns { places, areaStories } (areaStories: ones about the whole area).
+ */
+export function addStories(places, markers, stories, origin) {
+  const out = places.map(p => ({ ...p, stories: [...(p.stories || [])] }));
+  const areaStories = [];
+  const all = [...out, ...markers];
+  const wpTitle = t => (t.wikipedia || '').split(':').slice(1).join(':');
+  for (const s of stories) {
+    if (s.areaWide) { areaStories.push(s); continue; }
+    if (!Number.isFinite(s.lat)) continue;
+    const target = (s.mappedId && all.find(p => p.id === s.mappedId))
+      || (s.origin === 'wikipedia' && all.find(p => p.tags && wpTitle(p.tags) === s.title))
+      || (s.origin === 'curated' && s.match && all.find(p => p.name && s.match.test(p.name) && distance(p, s) <= (s.within || 500)));
+    if (target) {
+      let place = out.find(p => p.id === target.id);
+      if (!place) {
+        // A church or castle that was only an alignment marker: it has a story, so it gets a pin.
+        const k = MYSTIC_KINDS[s.kind];
+        place = { ...target, kind: s.kind, category: s.kind, layers: [], claim: s.claim === 'history' ? 'traditional' : s.claim, label: k.one, why: '', lineWeight: Math.max(target.lineWeight || 1, k.lineWeight), score: 60, stories: [] };
+        out.push(place);
+      }
+      if (!place.stories.some(x => x.id === s.id)) place.stories.push(s);
+      continue;
+    }
+    // Same story twice (curated and a Wikipedia article on the same spot): keep the curated one.
+    const dupe = out.find(p => p.stories?.length && distance(p, s) < 80 && p.stories.some(x => x.origin === 'curated') && s.origin === 'wikipedia');
+    if (dupe) { dupe.stories.push(s); continue; }
+    const k = MYSTIC_KINDS[s.kind];
+    out.push({
+      id: s.origin === 'curated' ? `lore/${s.id}` : s.id, osmUrl: s.sources?.[0]?.url || '', lat: s.lat, lng: s.lng,
+      tags: { name: s.place || s.title }, distance: distance(origin, s), bearing: bearing(origin, s), source: s.origin === 'curated' ? 'Local sources' : 'Wikipedia',
+      kind: s.kind, category: s.kind, layers: [], claim: s.claim === 'history' ? 'traditional' : s.claim, label: s.title, why: '',
+      name: s.place || s.title, lineWeight: s.origin === 'curated' ? k.lineWeight : 0, score: s.origin === 'curated' ? 90 : 55, stories: [s],
+    });
+  }
+  // Places with stories first: they are what a local would point to.
+  for (const p of out) if (p.stories.length) p.score = Math.max(p.score, p.stories.some(x => x.origin === 'curated') ? 90 : 60);
+  out.sort((a, b) => b.score - a.score || a.distance - b.distance);
+  return { places: out, areaStories };
+}
+
 /** The whole layer for a pin: places plus all three kinds of line. */
 export async function loadMystic(origin, radius, { signal, onSlow } = {}) {
   const r = mysticRadius(radius);
   const wd = wikidataSacred(origin, r, { signal }).catch(() => null);
+  const wp = wikiLegendsInArea(origin, r, { signal }).catch(() => null);
   // Asked for on purpose, so it may take longer than the pin scan's 30 s.
   const data = await overpass(mysticQuery(origin, r), { signal, onSlow, near: origin, timeout: 45000, stagger: 10000 });
   const { places: osm, markers } = toMysticPlaces(data.elements, origin);
   const wdPlaces = await wd;
-  const places = mergePlaces(osm.filter(p => p.distance <= r * 1.05), wdPlaces || []).filter(p => p.distance <= r * 1.05);
+  const merged = mergePlaces(osm.filter(p => p.distance <= r * 1.05), wdPlaces || []).filter(p => p.distance <= r * 1.05);
   const near = markers.filter(m => m.distance <= r * 1.05);
+  const wpStories = await wp;
+  const stories = [...curatedInArea(origin, r, [...merged, ...near]), ...(wpStories || [])];
+  const { places, areaStories } = addStories(merged, near, stories, origin);
   const ley = leyLines(places, near, origin, r);
   const sync = synchronicCandidates(places, origin, r);
-  return { radius: r, places, markers: near, ley, synchronic: sync, famous: famousLines(origin), wikidata: wdPlaces != null };
+  return { radius: r, places, markers: near, ley, synchronic: sync, famous: famousLines(origin), wikidata: wdPlaces != null, wikipedia: wpStories != null, areaStories };
 }

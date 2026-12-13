@@ -14,6 +14,7 @@ import { lightPlan } from './vantage.js';
 import { horizontalFov } from './optics.js';
 import { distance, bearing } from './geo.js';
 import { loadMystic, mysticRadius, MYSTIC_KINDS, MYSTIC_LINE_TYPES, CLAIM_LABEL } from './mystic.js';
+import { storiesFor, addMine, removeMine } from './lore.js';
 import { loadSaved, addSaved, removeSaved, toGPX, download, readHash, writeHash, mapsLink } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -560,6 +561,7 @@ async function openSubject(s) {
     </div>
     <div id="vantageList" class="list" aria-live="polite"></div>
     <div class="section"><h3>History</h3><p class="small-print"><a href="${s.osmUrl}" target="_blank" rel="noopener">Map data for this place</a></p><div id="wiki"><div class="loading">Looking up history…</div></div></div>
+    <div class="section"><h3>${icon('legend', 14)} Legends &amp; folklore</h3><div id="lore" aria-live="polite"><div class="loading">Looking for legends, witch lore and old stories…</div></div></div>
     <div class="section"><h3>Photos taken nearby</h3><div id="photos"><div class="loading">Looking for photos…</div></div></div>
     <div class="section"><h3>Photo ideas</h3>${ideasHTML(ideasFor(s, { tz: state.tz, times: state.times }))}</div>
     ${hasLayer(s, 'long') ? ndCalculatorHTML(s.kind) : ''}`;
@@ -582,6 +584,8 @@ async function openSubject(s) {
     $('wiki').innerHTML = noHistory(s);
   }
 
+  loadLore(s, signal);
+
   const radius = s.kind === 'peak' || s.kind === 'castle' || s.kind === 'viewpoint' ? 500 : 150;
   commonsNearby(s, radius, { signal }).then(list => {
     if (signal.aborted) return;
@@ -590,6 +594,49 @@ async function openSubject(s) {
       : '<div class="empty">No geotagged photos found right here.</div>';
   }).catch(() => { if (!signal.aborted) $('photos').innerHTML = '<div class="empty">Photos could not be loaded.</div>'; });
 }
+
+/** One story: title, when, the full text, and where it comes from. */
+function storyHTML(st, { short = false } = {}) {
+  const text = short && st.text.length > 260 ? st.text.slice(0, st.text.lastIndexOf(' ', 250)) + '…' : st.text;
+  const src = (st.sources || []).map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(' · ');
+  const tag = st.origin === 'mine' ? '<span class="claim mine">Your note</span>' : claimTag(st.claim);
+  return `<div class="story ${esc(st.kind)}">
+    <p class="story-title">${icon(st.kind, 14)} <b>${esc(st.title)}</b> ${tag}${st.when ? ` <span class="muted">${esc(st.when)}</span>` : ''}</p>
+    <p>${esc(text)}</p>
+    ${src && !short ? `<p class="small-print muted">Source: ${src}</p>` : ''}
+  </div>`;
+}
+
+/** The subject card's legends: local stories, Wikipedia, and the user's own notes. */
+function loadLore(s, signal) {
+  const box = $('lore');
+  const draw = stories => {
+    if (signal.aborted) return;
+    const mine = stories.filter(x => x.origin === 'mine');
+    const rest = stories.filter(x => x.origin !== 'mine');
+    box.innerHTML = `${rest.length ? rest.map(st => storyHTML(st)).join('') : `<div class="empty">No legend found for this spot in local sources or Wikipedia${langsNote(s)}. If you know one, add it below: it stays on this device.</div>`}
+      ${mine.map((st, i) => storyHTML(st).replace('</div>', `<p><button class="ghost small" type="button" data-unmine="${i}">Remove my note</button></p></div>`)).join('')}
+      <details class="more add-story"><summary>Add a story you know</summary>
+        <textarea id="mineText" rows="4" placeholder="A legend, a witch story, what the old people say about this place…"></textarea>
+        <button class="ghost small" type="button" id="mineSave">Save on this device</button>
+      </details>`;
+    box.querySelector('#mineSave').addEventListener('click', () => {
+      const t = box.querySelector('#mineText').value.trim();
+      if (!t) return;
+      addMine(s.id, t);
+      run();
+    });
+    box.querySelectorAll('[data-unmine]').forEach(b => b.addEventListener('click', () => { removeMine(s.id, +b.dataset.unmine); run(); }));
+  };
+  // Stories the Energy & myth layer already found show at once; the rest follow.
+  if (s.stories?.length) draw(s.stories);
+  const run = () => storiesFor(s, { signal }).then(list => {
+    const seen = new Set(list.map(x => x.id));
+    draw([...(s.stories || []).filter(x => !seen.has(x.id)), ...list]);
+  }).catch(() => { if (!signal.aborted) draw(s.stories || []); });
+  run();
+}
+const langsNote = s => s.tags?.wikipedia || s.tags?.wikidata ? '' : ' (this place has no Wikipedia article)';
 
 function layerNotes(s) {
   const notes = [];
@@ -947,7 +994,19 @@ function renderMystic() {
     : `No straight line passes through 4 or more of the ${ley.pool} sites here (random points would give about ${chance}).`;
   const syncNote = sync.note || `Damanhur says three or four synchronic lines, the Earth's “energy rivers”, meet under its Hall of Spheres, ${formatDistance(sync.dPin)} from here, but it doesn't publish their routes. ${sync.lines.length ? 'These are great circles from the Hall that pass through the most sacred sites here: a computed guess.' : 'No great circle from the Hall passes through 3 or more sacred sites here.'}`;
   const list = m.places.filter(p => state.mysticFilter === 'all' || p.kind === state.mysticFilter);
-  $('mysticBody').innerHTML = `
+  const told = m.places.filter(p => p.stories?.length);
+  const storiesBlock = told.length || m.areaStories?.length ? `
+    <div class="section mystic-stories">
+      <h3>${icon('witch', 14)} Legends &amp; witch lore <span class="count">${told.length}</span></h3>
+      ${(m.areaStories || []).map(st => storyHTML(st)).join('')}
+      <div class="list">${told.slice(0, 40).map(p => `
+        <button class="item" type="button" data-mystic="${esc(p.id)}">
+          <span class="badge ${p.stories[0].kind}" aria-hidden="true">${icon(p.stories[0].kind, 18)}</span>
+          <span class="body"><span class="title">${esc(p.stories[0].title)}</span><span class="meta">${esc(p.name)} · ${formatDistance(p.distance)} ${compass(p.bearing)} of the pin${p.stories[0].when ? ` · ${esc(p.stories[0].when)}` : ''}</span><span class="notes">${esc(p.stories[0].text.slice(0, 180))}…</span></span>
+        </button>`).join('')}</div>
+      <p class="small-print muted">Local stories from published Kastav, Rijeka and Opatija sources, and legends found in Wikipedia articles${m.wikipedia ? '' : ' (Wikipedia did not answer this time)'}. Tap one for the whole story and its sources.</p>
+    </div>` : '';
+  $('mysticBody').innerHTML = `${storiesBlock}
     <div class="section mystic-lines">
       <h3>${icon('ley', 14)} Ley lines</h3>
       <p class="small-print muted">${esc(leyNote)} Ley lines (Alfred Watkins, 1921) are alignments of old sites; whether they mean anything is disputed.</p>
@@ -958,15 +1017,15 @@ function renderMystic() {
       <h3>${icon('famous', 14)} Famous claimed lines</h3>
       <div class="list">${m.famous.map(lineCard).join('')}</div>
     </div>
-    <div class="section">
+    <div class="section mystic-places">
       <h3>${icon('mystic', 14)} Places <span class="count">${list.length}</span></h3>
       ${list.length ? `<div class="list">${list.slice(0, 80).map(p => `
         <button class="item" type="button" data-mystic="${esc(p.id)}">
           <span class="badge ${p.kind}" aria-hidden="true">${icon(p.kind, 18)}</span>
-          <span class="body"><span class="title">${esc(p.name)}</span><span class="meta">${esc(p.label)} · ${formatDistance(p.distance)} ${compass(p.bearing)} of the pin</span><span class="layer-tags">${claimTag(p.claim)}<span class="src">${esc(p.source)}</span></span></span>
+          <span class="body"><span class="title">${esc(p.name)}</span><span class="meta">${esc(p.label)} · ${formatDistance(p.distance)} ${compass(p.bearing)} of the pin</span>${p.stories?.length ? `<span class="notes">${icon(p.stories[0].kind, 12)} ${esc(p.stories[0].title)}</span>` : ''}<span class="layer-tags">${claimTag(p.claim)}<span class="src">${esc(p.source)}</span></span></span>
         </button>`).join('')}</div>`
         : `<div class="empty">No sacred, odd or energy places are mapped within ${formatDistance(m.radius)}. Try a bigger area.</div>`}
-      <p class="small-print muted">From OpenStreetMap${m.wikidata ? ' and Wikidata' : ' (Wikidata did not answer this time)'}. Folklore and belief, not fact: always respect private land and places of worship.</p>
+      <p class="small-print muted">From OpenStreetMap${m.wikidata ? ', Wikidata' : ' (Wikidata did not answer this time)'}, Wikipedia and local sources. Folklore and belief, not fact: always respect private land and places of worship.</p>
     </div>`;
   $('mysticBody').querySelectorAll('[data-mystic]').forEach(b => b.addEventListener('click', () => openSubject(m.places.find(p => p.id === b.dataset.mystic))));
   $('mysticBody').querySelectorAll('[data-show-line]').forEach(b => b.addEventListener('click', () => focusMysticLine(b.dataset.showLine)));
