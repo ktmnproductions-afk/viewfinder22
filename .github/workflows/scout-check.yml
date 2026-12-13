@@ -26,6 +26,17 @@ jobs:
         run: npm install --no-save playwright-core@1
       - name: Unit tests
         run: node --test scout/tests/unit.test.mjs
+      - name: Build version bumped (so browsers never mix new and cached files)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          if git diff --quiet "$BASE" HEAD -- scout/index.html scout/styles.css scout/js scout/vendor; then echo "No app files changed."; exit 0; fi
+          old=$(git show "$BASE:scout/index.html" | grep -o 'name="scout-build" content="[^"]*"' || true)
+          new=$(grep -o 'name="scout-build" content="[^"]*"' scout/index.html)
+          echo "base: $old"; echo "head: $new"
+          if [ "$old" = "$new" ]; then echo "::error::scout/ files changed but the build version did not. Run: node scout/tools/bump-build.mjs"; exit 1; fi
       - name: Browser test with fixtures
         env:
           CHROME_PATH: /usr/bin/google-chrome

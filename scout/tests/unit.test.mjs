@@ -346,3 +346,18 @@ test('mystic: unnamed pieces of one feature count once on a line', () => {
   const mixed = pieces.map((p, i) => ({ ...p, tags: { ...p.tags, name: `Fort ${i}` } }));
   assert.equal(detectAlignments(uniqueSites(mixed), rijeka, { minPoints: 4 })[0].distinct, 6);
 });
+
+test('every file the page loads carries the same build version, and every module is in the import map', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const dir = new URL('..', import.meta.url);
+  const html = readFileSync(new URL('index.html', dir), 'utf8');
+  const build = html.match(/<meta name="scout-build" content="([^"]+)">/)?.[1];
+  assert.ok(build, 'scout-build meta tag');
+  const versions = new Set([...html.matchAll(/\?v=([\w.-]+)/g)].map(m => m[1]));
+  assert.deepEqual([...versions], [build]);
+  for (const ref of ['styles.css', 'js/main.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css']) assert.ok(html.includes(`${ref}?v=${build}`), ref);
+  const map = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+  for (const f of readdirSync(new URL('js/', dir)).filter(f => f.endsWith('.js'))) {
+    assert.equal(map[`./js/${f}`], `./js/${f}?v=${build}`, `${f} missing from the import map: run node scout/tools/bump-build.mjs`);
+  }
+});
