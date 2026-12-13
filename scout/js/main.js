@@ -9,7 +9,7 @@ import { destination, formatDistance, formatCoord, compass } from './geo.js';
 import { CAMERA } from './optics.js';
 import { parseShutter, ndTime, formatSeconds, ND_FILTERS, R50_MAX_TIMED, longExposureFor, windAdvice } from './longexposure.js';
 import { photoDensity, markHiddenGems } from './layers.js';
-import { icon, LAYERS } from './icons.js';
+import { icon, LAYERS, LAYER_GROUPS } from './icons.js';
 import { lightPlan } from './vantage.js';
 import { horizontalFov } from './optics.js';
 import { distance, bearing } from './geo.js';
@@ -90,19 +90,54 @@ map.on('style.load', () => {
   styleLoaded = true;
   clearTimeout(styleTimer);
   addOverlayLayers();
+  applyMapLayers();
   redrawOverlays();
 });
 function useFallbackStyle(reason) {
   if (state.styleKey === 'satellite') return;
   state.styleKey = 'satellite';
-  $('mapStyle').value = 'satellite';
+  setStyleRadio('satellite');
   map.setStyle(STYLES.satellite);
   toast(`${reason}, so the satellite map is shown instead.`);
 }
+function setStyleRadio(key) {
+  const r = document.querySelector(`input[name=mapStyle][value="${key}"]`);
+  if (r) r.checked = true;
+}
 $('mapStyle').addEventListener('change', e => {
+  if (e.target.name !== 'mapStyle') return;
   state.styleKey = e.target.value;
   map.setStyle(STYLES[state.styleKey]);
 });
+
+// ---------- Map menu: style and which layers show ----------
+const MAP_LAYERS_KEY = 'scout-map-layers';
+const mapLayersOff = new Set((() => { try { return JSON.parse(localStorage.getItem(MAP_LAYERS_KEY)) || []; } catch { return []; } })());
+const GL_LAYERS = { sun: ['sun-line'], area: ['area-line'], mystic: ['mystic-line'], cameras: ['wedge-fill', 'wedge-line', 'sightline'] };
+function applyMapLayers() {
+  for (const box of document.querySelectorAll('[data-maplayer]')) {
+    const id = box.dataset.maplayer;
+    const on = !mapLayersOff.has(id);
+    box.checked = on;
+    document.body.classList.toggle(`hide-${id}`, !on);
+    for (const l of GL_LAYERS[id] || []) if (styleLoaded && map.getLayer(l)) map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none');
+  }
+}
+applyMapLayers();
+$('mapLayers').addEventListener('change', e => {
+  const id = e.target.dataset.maplayer;
+  if (!id) return;
+  if (e.target.checked) mapLayersOff.delete(id); else mapLayersOff.add(id);
+  try { localStorage.setItem(MAP_LAYERS_KEY, JSON.stringify([...mapLayersOff])); } catch { /* private mode */ }
+  applyMapLayers();
+});
+function setMapMenu(open) {
+  $('mapMenu').hidden = !open;
+  $('mapMenuBtn').setAttribute('aria-expanded', String(open));
+}
+$('mapMenuBtn').addEventListener('click', e => { e.stopPropagation(); setMapMenu($('mapMenu').hidden); });
+document.addEventListener('click', e => { if (!$('mapMenu').hidden && !e.target.closest('.map-tools')) setMapMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('mapMenu').hidden) { setMapMenu(false); $('mapMenuBtn').focus(); } });
 
 function addOverlayLayers() {
   const empty = { type: 'FeatureCollection', features: [] };
@@ -363,7 +398,7 @@ function renderSubjects() {
   const list = state.subjects.filter(s => f === 'all' || s.category === f || hasLayer(s, f));
   $('shootCount').textContent = state.subjects.length;
   if (!state.subjects.length) {
-    $('shootList').innerHTML = '<div class="empty">Nothing photogenic is mapped here yet. Try a bigger area, or open “Views of here” for spots with a view onto this place.</div>';
+    $('shootList').innerHTML = '<div class="empty">Nothing photogenic is mapped here yet. Try a bigger area, or open “Views” for spots with a view onto this place.</div>';
   } else if (!list.length) {
     $('shootList').innerHTML = '<div class="empty">Nothing in this group. Try another filter.</div>';
   } else {
@@ -379,7 +414,7 @@ function renderSubjects() {
   clearMarkers('subjects');
   fitToResults(list);
   for (const s of list.slice(0, 120)) {
-    const el = markerButton(s.category, '', `${s.name} (${s.label || KIND_LABEL[s.kind]})`);
+    const el = markerButton(`subject ${s.category}`, '', `${s.name} (${s.label || KIND_LABEL[s.kind]})`);
     el.innerHTML = icon(s.category, 15) + (hasLayer(s, 'gem') ? `<span class="mk-flag gem">${icon('gem', 10)}</span>` : hasLayer(s, 'long') && s.category !== 'long' ? `<span class="mk-flag long">${icon('long', 10)}</span>` : '');
     el.dataset.id = s.id;
     state.markers.subjects.push(marker(el, s, () => openSubject(s)));
@@ -743,10 +778,15 @@ tabs.forEach((t, i) => {
     $(`tab-${next}`).focus();
   });
 });
-$('chips').innerHTML = LAYERS.map(l => `<button class="chip" type="button" aria-pressed="${l.id === 'all'}" data-cat="${l.id}">${l.id === 'all' ? '' : icon(l.id, 12) + ' '}${esc(l.label)}</button>`).join('');
+document.querySelectorAll('.tab-ic[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon, 16); });
+const chip = l => `<button class="chip" type="button" aria-pressed="${l.id === 'all'}" data-cat="${l.id}">${l.id === 'all' ? '' : icon(l.id, 12) + ' '}${esc(l.label)}</button>`;
+$('chips').innerHTML = LAYER_GROUPS.map(g => `
+  <div class="filter-row"><span class="filter-label">${esc(g.label)}</span><div class="chips">${(g.id === 'subject' ? [LAYERS[0]] : []).concat(LAYERS.filter(l => l.group === g.id)).map(chip).join('')}</div></div>`).join('');
 $('chips').addEventListener('click', e => {
-  const chip = e.target.closest('[data-cat]');
+  let chip = e.target.closest('[data-cat]');
   if (!chip) return;
+  // Tapping the active filter again goes back to everything.
+  if (chip.getAttribute('aria-pressed') === 'true' && chip.dataset.cat !== 'all') chip = $('chips').querySelector('[data-cat=all]');
   state.filter = chip.dataset.cat;
   $('chips').querySelectorAll('[data-cat]').forEach(c => c.setAttribute('aria-pressed', String(c === chip)));
   renderSubjects();
@@ -813,9 +853,12 @@ $('sheetHandle').addEventListener('click', () => {
   else p.classList.add('expanded');
 });
 
-$('legend').innerHTML = LAYERS.filter(l => l.id !== 'all').map(l => `<span class="legend-item"><span class="mk-dot ${l.id}">${icon(l.id, 11)}</span>${esc(l.label)}</span>`).join('') + `<span class="legend-item"><span class="mk-dot free">${icon('parking', 11)}</span>Parking</span><span class="legend-item"><span class="mk-dot camera">${icon('camera', 11)}</span>Camera position</span>`
-  + `<br>Energy &amp; myth (on request): ` + Object.entries(MYSTIC_KINDS).map(([id, k]) => `<span class="legend-item"><span class="mk-dot ${id}">${icon(id, 11)}</span>${esc(k.label)}</span>`).join('')
-  + Object.entries(MYSTIC_LINE_TYPES).map(([id, k]) => `<span class="legend-item"><span class="mk-dot line-${id}">${icon(id, 11)}</span>${esc(k.label)}</span>`).join('');
+const legendItem = (cls, ic, label) => `<span class="legend-item"><span class="mk-dot ${cls}">${icon(ic, 11)}</span>${esc(label)}</span>`;
+$('legend').innerHTML = [
+  ...LAYER_GROUPS.map(g => [g.label, LAYERS.filter(l => l.group === g.id).map(l => legendItem(l.id, l.id, l.label))]),
+  ['Getting there', [legendItem('free', 'parking', 'Free parking'), legendItem('unknown', 'parking', 'Check on site'), legendItem('camera', 'camera', 'Camera position')]],
+  ['Energy & myth (on request)', [...Object.entries(MYSTIC_KINDS).map(([id, k]) => legendItem(id, id, k.label)), ...Object.entries(MYSTIC_LINE_TYPES).map(([id, k]) => legendItem(`line-${id}`, id, k.label))]],
+].map(([title, items]) => `<div class="legend-group"><span class="legend-title">${esc(title)}</span><div class="legend-items">${items.join('')}</div></div>`).join('');
 // ---------- Energy & myth (loads only on request) ----------
 const LINE_COLOR = { ley: '#e58cff', synchronic: '#5fe0d0', famous: '#ffd76e' };
 const claimTag = c => `<span class="claim ${c}">${esc(CLAIM_LABEL[c] || c)}</span>`;

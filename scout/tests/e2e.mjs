@@ -270,6 +270,19 @@ try {
   await page.waitForSelector('#shootList .item');
   check('search and pick a place', (await page.textContent('#placeName')) === 'Rijeka');
 
+  // Map menu: style and layer switches.
+  await page.click('#mapMenuBtn');
+  check('map menu opens', await page.isVisible('#mapMenu'));
+  const parkingShown = () => page.$$eval('.mk.parking', els => els.filter(e => getComputedStyle(e).display !== 'none').length);
+  const before = await parkingShown();
+  await page.click('[data-maplayer=parking]');
+  check('parking can be hidden on the map', before > 0 && (await parkingShown()) === 0, `${before} shown before`);
+  await page.screenshot({ path: `${shots}/6-map-menu.png` });
+  await page.click('[data-maplayer=parking]');
+  check('parking comes back', (await parkingShown()) === before);
+  await page.keyboard.press('Escape');
+  check('map menu closes with Escape', !(await page.isVisible('#mapMenu')));
+
   check('no script errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -280,6 +293,12 @@ try {
   const box = await m.$eval('#panel', el => el.getBoundingClientRect().toJSON());
   check('phone: panel is a bottom sheet', box.bottom >= 840 && box.top > 300, JSON.stringify(box));
   await m.screenshot({ path: `${shots}/4-phone.png` });
+  const tabsFit = await m.$eval('.tabs', el => el.scrollWidth <= el.clientWidth + 1);
+  check('phone: all four result tabs fit', tabsFit);
+  await m.goto(`${BASE}/scout/`);
+  await m.waitForSelector('#legend .legend-item');
+  await m.click('#sheetHandle');
+  await m.screenshot({ path: `${shots}/7-phone-start.png` });
 } finally {
   await browser.close();
   server?.kill();
