@@ -24,12 +24,15 @@ try {
   });
   const q = `[out:json][timeout:60];(\n${parts.join('\n')}\n);out center tags qt;`;
   const host = dreselFor({ lat: 45.33, lng: 14.4 });
+  page.on('console', m => console.log('page: ' + m.text()));
   const res = await page.evaluate(async ({ host, q }) => {
     for (const h of [host, 'https://overpass-api.de/api/interpreter']) {
       try {
         const r = await fetch(h, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(60000) });
-        if (r.ok) return await r.json();
-      } catch { /* next */ }
+        const text = await r.text();
+        if (r.ok && text.startsWith('{')) return JSON.parse(text);
+        console.log(`${h}: HTTP ${r.status} ${text.replace(/\s+/g, ' ').slice(0, 300)}`);
+      } catch (e) { console.log(`${h}: ${e.message}`); }
     }
     return null;
   }, { host, q });
@@ -43,6 +46,13 @@ try {
     for (const h of hits.slice(0, 5)) console.log(`   ${h.d} m  ${h.lat?.toFixed(5)}, ${h.lng?.toFixed(5)}  ${h.name}  ${h.id}  ${Object.entries(h.tags).filter(([k]) => /historic|amenity|natural|tourism|man_made|place|building/.test(k)).map(([k, v]) => `${k}=${v}`).join(' ')}`);
     if (!hits.length) console.log('   no mapped match');
   }
+  // One raw search, to see what Wikipedia says.
+  const raw = await page.evaluate(async () => {
+    const q = '(legenda OR vještice OR štrige) nearcoord:6km,45.37244,14.34902';
+    const u = `https://hr.wikipedia.org/w/api.php?format=json&origin=*&formatversion=2&action=query&list=search&srnamespace=0&srlimit=10&srprop=&srsearch=${encodeURIComponent(q)}`;
+    try { const r = await fetch(u); return `HTTP ${r.status} ${(await r.text()).slice(0, 600)}`; } catch (e) { return 'ERR ' + e.message; }
+  });
+  console.log('\nRaw hr.wikipedia search: ' + raw);
   // Wikipedia legend search around two pins.
   for (const [name, p] of [['Kastav', { lat: 45.37244, lng: 14.34902 }], ['Rijeka', { lat: 45.3271, lng: 14.4422 }]]) {
     const out = await page.evaluate(async p => {
