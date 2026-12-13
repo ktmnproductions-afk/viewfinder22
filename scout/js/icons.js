@@ -33,15 +33,21 @@ export function icon(name, size = 16) {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.nature}</svg>`;
 }
 
+/** How the filters and map key are grouped: what the subject is, and the kind of photo it suits. */
+export const LAYER_GROUPS = [
+  { id: 'subject', label: 'Subject' },
+  { id: 'style', label: 'Photo style' },
+];
+
 export const LAYERS = [
   { id: 'all', label: 'All' },
-  { id: 'history', label: 'History' },
-  { id: 'architecture', label: 'Architecture' },
-  { id: 'art', label: 'Statues & art' },
-  { id: 'nature', label: 'Views & nature' },
-  { id: 'long', label: 'Long exposure' },
-  { id: 'reflection', label: 'Reflections' },
-  { id: 'lines', label: 'Leading lines' },
-  { id: 'rooftop', label: 'Rooftops & towers' },
-  { id: 'gem', label: 'Hidden gems' },
+  { id: 'history', label: 'History', group: 'subject' },
+  { id: 'architecture', label: 'Architecture', group: 'subject' },
+  { id: 'art', label: 'Statues & art', group: 'subject' },
+  { id: 'nature', label: 'Views & nature', group: 'subject' },
+  { id: 'long', label: 'Long exposure', group: 'style' },
+  { id: 'reflection', label: 'Reflections', group: 'style' },
+  { id: 'lines', label: 'Leading lines', group: 'style' },
+  { id: 'rooftop', label: 'Rooftops & towers', group: 'style' },
+  { id: 'gem', label: 'Hidden gems', group: 'style' },
 ];
