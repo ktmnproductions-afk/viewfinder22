@@ -14,6 +14,7 @@ import { lightPlan } from './vantage.js';
 import { horizontalFov } from './optics.js';
 import { distance, bearing } from './geo.js';
 import { loadMystic, mysticRadius, MYSTIC_KINDS, MYSTIC_LINE_TYPES, CLAIM_LABEL } from './mystic.js';
+import { verdict } from './linescience.js';
 import { storiesFor, addMine, removeMine } from './lore.js';
 import { loadSaved, addSaved, removeSaved, toGPX, download, readHash, writeHash, mapsLink } from './store.js';
 
@@ -913,9 +914,12 @@ $('legend').innerHTML = [
   ['Energy & myth (on request)', [...Object.entries(MYSTIC_KINDS).map(([id, k]) => legendItem(id, id, k.label)), ...Object.entries(MYSTIC_LINE_TYPES).map(([id, k]) => legendItem(`line-${id}`, id, k.label))]],
 ].map(([title, items]) => `<div class="legend-group"><span class="legend-title">${esc(title)}</span><div class="legend-items">${items.join('')}</div></div>`).join('');
 // ---------- Energy & myth (loads only on request) ----------
-const LINE_COLOR = { ley: '#e58cff', synchronic: '#5fe0d0', famous: '#ffd76e' };
+const LINE_COLOR = { ley: '#e58cff', synchronic: '#5fe0d0', famous: '#ffd76e', fault: '#e0533a' };
 const claimTag = c => `<span class="claim ${c}">${esc(CLAIM_LABEL[c] || c)}</span>`;
-const allMysticLines = () => state.mystic ? [...state.mystic.ley.lines, ...state.mystic.synchronic.lines, ...state.mystic.famous] : [];
+const nearFaults = m => (m.geology?.lines || []).filter(l => l.distanceFromPin <= m.radius * 2).slice(0, 12);
+const allMysticLines = () => state.mystic ? [...state.mystic.ley.lines, ...state.mystic.synchronic.lines, state.mystic.synchronic.meridian, ...state.mystic.famous, ...nearFaults(state.mystic)].filter(Boolean) : [];
+const pTxt = p => `p ≈ ${p < 0.01 ? '< 0.01' : (Math.round(p * 100) / 100).toFixed(2)}`;
+const fmt1 = x => String(Math.round(x * 10) / 10);
 
 function resetMystic() {
   state.mysticCtrl?.abort();
@@ -961,8 +965,12 @@ function lineCard(l) {
   const s = l.stats || {};
   const meta = l.type === 'ley'
     ? `${s.sites} sites in a ${formatDistance(s.length)} line, bearing ${s.bearing}°, on average ${s.meanError} m off the line`
+    : l.id === 'sync-meridian'
+      ? `Meridian ${s.meridian.toFixed(3)}° E, ${formatDistance(l.distanceFromPin)} from your pin`
     : l.type === 'synchronic'
       ? `Great circle from Damanhur at ${s.bearing}°, through ${s.sites} sacred sites here, within ${s.tolerance} m`
+    : l.type === 'fault'
+      ? `${l.distanceFromPin < 100 ? 'Under your pin' : `${formatDistance(l.distanceFromPin)} from your pin`} · ${formatDistance(s.length)} long${s.slip ? ` · ${s.slip.toLowerCase()}` : ''}${s.rate != null ? ` · moves about ${s.rate} mm a year` : ''}${s.catalog ? ` · ${s.catalog} catalogue` : ''}`
       : `${formatDistance(l.distanceFromPin)} from your pin · ${s.sites} sites, on average ${formatDistance(s.meanOffset)} off the line (${l.geometry === 'rhumb' ? 'constant compass bearing' : 'straight on the globe'})`;
   const sites = l.sites?.length ? `<details class="more"><summary>${l.type === 'famous' ? 'Sites on the line' : 'Sites on this line'}</summary><ul class="sites">${l.sites.map(x => `<li>${esc(x.name)}${x.label && x.label !== x.name ? ` <span class="muted">(${esc(x.label)}${x.marker ? ', marker' : ''})</span>` : ''}</li>`).join('')}</ul></details>` : '';
   return `
@@ -987,12 +995,29 @@ function renderMystic() {
     `<button class="chip" type="button" aria-pressed="${state.mysticFilter === id}" data-mk="${id}">${id === 'all' ? '' : icon(id, 12) + ' '}${esc(label)}</button>`).join('');
   $('mysticChips').querySelectorAll('[data-mk]').forEach(c => c.addEventListener('click', () => { state.mysticFilter = c.dataset.mk; renderMystic(); }));
 
-  const ley = m.ley, sync = m.synchronic;
-  const chance = Math.round(ley.chance * 10) / 10;
+  const ley = m.ley, sync = m.synchronic, geo = m.geology, lt = ley.test;
   const leyNote = ley.lines.length
-    ? `${ley.lines.length} straight line${ley.lines.length === 1 ? '' : 's'} through 4 or more sites (at least 2 of them sacred), each site within ${ley.tolerance} m. The same test on random points in this area finds about ${chance}, so ${ley.lines.length > chance * 1.5 ? 'these stand out a little from chance' : 'chance alone explains lines like these'}.`
-    : `No straight line passes through 4 or more of the ${ley.pool} sites here (random points would give about ${chance}).`;
-  const syncNote = sync.note || `Damanhur says four of its eighteen synchronic lines, the Earth's “energy rivers”, meet under its Hall of Spheres, ${formatDistance(sync.dPin)} from here. Their routes are drawn only in Falco Tarassaco's book “The Synchronic Lines” (2016), not published online. ${sync.lines.length ? 'These are great circles from the Hall that pass through the most sacred sites here: a computed guess.' : 'No great circle from the Hall passes through 3 or more sacred sites here.'}`;
+    ? `${ley.total} straight line${ley.total === 1 ? '' : 's'} through 4 or more sites (at least 2 of them sacred), each site within ${ley.tolerance} m${ley.total > ley.lines.length ? `; the ${ley.lines.length} best are listed` : ''}.`
+    : `No straight line passes through 4 or more of the ${ley.pool} sites here.`;
+  const syncNote = sync.note || `Damanhur says four of its eighteen synchronic lines, the Earth's “energy rivers”, meet under its Hall of Spheres, ${formatDistance(sync.dPin)} from here. Their routes are drawn only in Falco Tarassaco's book “The Synchronic Lines” (2016), not published online. ${sync.lines.length ? 'The candidates are great circles from the Hall that pass through the most sacred sites here: a computed guess.' : 'No great circle from the Hall passes through 3 or more sacred sites here.'}`;
+  const tests = [];
+  if (lt) tests.push(`<li><b>Ley lines vs. chance.</b> Here: ${ley.total} line${ley.total === 1 ? '' : 's'}${ley.best ? `, the best through ${ley.best} sites` : ''}. ${lt.trials} random sets of the same ${ley.pool} sites spread evenly over the area gave ${fmt1(lt.uniform.mean)} lines on average; ${lt.trials} sets with each real site moved up to ${formatDistance(lt.shift)} (keeping villages and ridges clumped) gave ${fmt1(lt.clustered.mean)}. <span class="p">${pTxt(lt.p)}</span> (the stricter of the two): ${verdict(lt.p)}.${ley.best ? ` The best line: <span class="p">${pTxt(lt.bestP)}</span>, ${verdict(lt.bestP)}.` : ''}</li>`);
+  if (sync.test) tests.push(`<li><b>Synchronic candidates vs. chance.</b> The fullest great circle from the Hall passes ${sync.test.best} sacred sites here. Random sites in the same area give ${fmt1(sync.test.mean)} on average (${sync.test.trials} trials). <span class="p">${pTxt(sync.test.p)}</span>: ${verdict(sync.test.p)}.</li>`);
+  if (geo?.test) tests.push(`<li><b>Sacred places and active faults.</b> Half of the ${geo.test.sites} sacred places here lie within ${formatDistance(geo.test.observed)} of a mapped active fault; for random points in the same area it is ${formatDistance(geo.test.random)}. <span class="p">${pTxt(geo.test.p)}</span>: ${geo.test.observed < geo.test.random ? verdict(geo.test.p) : 'they are no closer than chance'}.</li>`);
+  else if (geo && !geo.lines.length) tests.push(`<li><b>Active faults.</b> No active fault is mapped within ${formatDistance(m.radius * 4)} of the pin.</li>`);
+  const scienceBox = `
+    <div class="line-science">
+      <h4>Can these lines be calculated?</h4>
+      <p>Partly. What can be measured here is shown as <span class="claim measured">Measured</span>; everything else is belief or a guess, and says so.</p>
+      <ul>${tests.join('')}</ul>
+      <p class="small-print muted">How: the chance tests are the ones statisticians used on ley lines (Broadbent 1980, Furness, Williamson &amp; Bellamy 1983): count alignments in the real sites, then in random sites, and see how often chance does as well (p = that share). With hundreds of old sites, chance makes many alignments, which is why no ley line has passed such a test. No instrument has measured an energy line; dowsing has failed controlled tests. The one physical thing energy writers point to that is mapped is active faults (the “tectonic strain” idea of Persinger and Devereux), so that is tested here too.</p>
+    </div>`;
+  const faultsList = nearFaults(m);
+  const faultBlock = geo ? `
+      <h3>${icon('fault', 14)} Active faults <span class="claim measured">Measured</span></h3>
+      <p class="small-print muted">${geo.nearest.fault ? `The nearest mapped active fault is ${formatDistance(geo.nearest.dist)} from your pin.` : `No active fault is mapped within ${formatDistance(m.radius * 4)} of the pin.`} From the <a href="${esc(geo.source.url)}" target="_blank" rel="noopener">${esc(geo.source.label)}</a>: faults that moved in recent geological time. Smaller faults are often not mapped.</p>
+      <div class="list">${faultsList.slice(0, 6).map(lineCard).join('')}</div>` : `
+      <p class="small-print muted">Active faults did not load this time.</p>`;
   const list = m.places.filter(p => state.mysticFilter === 'all' || p.kind === state.mysticFilter);
   const told = m.places.filter(p => p.stories?.length);
   const storiesBlock = told.length || m.areaStories?.length ? `
@@ -1008,14 +1033,16 @@ function renderMystic() {
     </div>` : '';
   $('mysticBody').innerHTML = `${storiesBlock}
     <div class="section mystic-lines">
+      ${scienceBox}
       <h3>${icon('ley', 14)} Ley lines</h3>
       <p class="small-print muted">${esc(leyNote)} Ley lines (Alfred Watkins, 1921) are alignments of old sites; whether they mean anything is disputed.</p>
       <div class="list">${ley.lines.map(lineCard).join('')}</div>
       <h3>${icon('synchronic', 14)} Synchronic lines</h3>
       <p class="small-print muted">${esc(syncNote)}</p>
-      <div class="list">${sync.lines.map(lineCard).join('')}</div>
+      <div class="list">${[sync.meridian, ...sync.lines].filter(Boolean).map(lineCard).join('')}</div>
       <h3>${icon('famous', 14)} Famous claimed lines</h3>
       <div class="list">${m.famous.map(lineCard).join('')}</div>
+      ${faultBlock}
       <p class="small-print muted">Hartmann and Curry grids are not drawn: dowsers say they find these nets of lines a few metres apart (Hartmann about 2 by 2.5 m, Curry running diagonally) on the spot, so no map of where they lie exists, and controlled dowsing tests have not shown they can be found reliably. <a href="https://en.wikipedia.org/wiki/Geobiology_(pseudoscience)" target="_blank" rel="noopener">More</a></p>
     </div>
     <div class="section mystic-places">
@@ -1057,7 +1084,8 @@ function focusMysticLine(id) {
   document.querySelectorAll('.line-item').forEach(el => el.classList.toggle('active', el.dataset.line === id));
   drawMysticLines();
   // Long lines: show the part near the pin plus the whole line's sites.
-  const pts = l.type === 'synchronic' ? l.path.filter(p => distance(p, state.pin) < state.mystic.radius * 1.5) : l.path;
+  const pts = l.id === 'sync-meridian' ? [{ lat: state.pin.lat, lng: l.stats.meridian }]
+    : l.type === 'synchronic' ? l.path.filter(p => distance(p, state.pin) < state.mystic.radius * 1.5) : l.path;
   const bounds = new maplibregl.LngLatBounds([state.pin.lng, state.pin.lat], [state.pin.lng, state.pin.lat]);
   (pts.length ? pts : l.path).forEach(p => bounds.extend([p.lng, p.lat]));
   map.fitBounds(bounds, { padding: mapPadding(), maxZoom: 15, duration: 600 });

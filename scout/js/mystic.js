@@ -15,6 +15,7 @@ import { bboxOf } from './places.js';
 import { distance, bearing, destination, EARTH_RADIUS } from './geo.js';
 import { snapPoint } from './scan.js';
 import { curatedInArea, wikiLegendsInArea } from './lore.js';
+import { leySignificance, syncSignificance, bestFromHall, hallMeridian, loadFaults, faultLines, nearestFault, faultProximityTest, FAULTS_SOURCE } from './linescience.js';
 
 // Twice the pin's area (alignments need room), within limits that keep the
 // request inside what the free servers answer in time.
@@ -40,8 +41,9 @@ export const MYSTIC_LINE_TYPES = {
   ley: { label: 'Ley-style alignments', claim: 'computed' },
   synchronic: { label: 'Synchronic line candidates', claim: 'computed' },
   famous: { label: 'Famous claimed lines', claim: 'claimed' },
+  fault: { label: 'Active faults (measured)', claim: 'measured' },
 };
-export const CLAIM_LABEL = { traditional: 'Traditional', claimed: 'Claimed', computed: 'Computed', history: 'History' };
+export const CLAIM_LABEL = { traditional: 'Traditional', claimed: 'Claimed', computed: 'Computed', history: 'History', derived: 'From Damanhur’s words', measured: 'Measured' };
 
 // Old Slavic gods (the Perun–Veles–Mokoš "sacred landscape" studied by Belaj and
 // Pleterski), fairies, witches and devils in place names across Europe.
@@ -324,10 +326,13 @@ export function leyLines(places, markers, origin, radius) {
   // Keep the work bounded (the test is n³): sacred places first, then markers.
   const pool = uniqueSites([...places.filter(p => p.kind !== 'curiosity' && p.lineWeight > 0), ...markers]).slice(0, 220);
   const opts = { minPoints: 4, minLength: Math.min(3000, radius / 3), tolerance: Math.max(40, Math.min(90, radius / 150)) };
-  const lines = detectAlignments(pool, origin, opts);
-  const chance = chanceAlignments(pool, origin, radius, opts);
+  // Every line counts for the chance test (with the same cap as the random sets); the list shows the best 6.
+  const all = detectAlignments(pool, origin, { ...opts, maxLines: 150 });
+  const lines = all.slice(0, 6);
   return {
-    chance,
+    total: all.length,
+    best: all.reduce((m, l) => Math.max(m, l.distinct), 0),
+    opts, sites: pool,
     pool: pool.length,
     tolerance: opts.tolerance,
     lines: lines.map((l, i) => {
@@ -510,7 +515,7 @@ export function famousLines(origin) {
  * Candidate synchronic lines. Damanhur says four of its eighteen synchronic
  * lines meet under the Hall of Spheres, but it publishes no routes online. As a first, plainly computed guess, take great circles leaving the
  * Hall and keep those that pass within `tolerance` metres of the most sacred
- * sites near the pin. At most `max` candidates, at least `minSites` sites each.
+ * sites near the pin. linescience.js tests how often random sites do as well. At most `max` candidates, at least `minSites` sites each.
  */
 export function synchronicCandidates(places, origin, radius, { tolerance = 150, minSites = 3, max = 3 } = {}) {
   const pts = uniqueSites(places.filter(p => p.lineWeight >= 2));
@@ -530,6 +535,7 @@ export function synchronicCandidates(places, origin, radius, { tolerance = 150, 
     chosen.push({ ...c, brg });
     if (chosen.length >= max) break;
   }
+  const best = cands.length ? cands[0].distinct : 0;
   const lines = chosen.map((c, i) => {
     // Draw the line from the Hall to just past the far side of the area.
     const end = destination(DAMANHUR, c.brg, dPin + radius * 1.2);
@@ -542,7 +548,7 @@ export function synchronicCandidates(places, origin, radius, { tolerance = 150, 
       stats: { sites: c.distinct, bearing: Math.round(c.brg * 10) / 10, fromDamanhur: Math.round(dPin), tolerance },
     };
   });
-  return { lines, dPin };
+  return { lines, dPin, best, pts, tolerance };
 }
 
 /**
@@ -595,6 +601,7 @@ export async function loadMystic(origin, radius, { signal, onSlow } = {}) {
   const r = mysticRadius(radius);
   const wd = wikidataSacred(origin, r, { signal }).catch(() => null);
   const wp = wikiLegendsInArea(origin, r, { signal }).catch(() => null);
+  const faultsP = loadFaults(origin, r, { signal }).catch(() => null);
   // Asked for on purpose, so it may take longer than the pin scan's 30 s.
   const data = await overpass(mysticQuery(origin, r), { signal, onSlow, near: origin, timeout: 45000, stagger: 10000 });
   const { places: osm, markers } = toMysticPlaces(data.elements, origin);
@@ -606,5 +613,19 @@ export async function loadMystic(origin, radius, { signal, onSlow } = {}) {
   const { places, areaStories } = addStories(merged, near, stories, origin);
   const ley = leyLines(places, near, origin, r);
   const sync = synchronicCandidates(places, origin, r);
-  return { radius: r, places, markers: near, ley, synchronic: sync, famous: famousLines(origin), wikidata: wdPlaces != null, wikipedia: wpStories != null, areaStories };
+  // The measured side (linescience.js): chance tests and active faults.
+  const faults = await faultsP;
+  ley.test = await leySignificance(ley.sites, origin, r, ley.opts, ley.total, ley.best);
+  ley.chance = ley.test.uniform.mean;
+  delete ley.sites;
+  sync.test = sync.best ? syncSignificance(sync.pts, origin, r, sync.best, { tolerance: sync.tolerance }) : null;
+  delete sync.pts;
+  sync.meridian = hallMeridian(origin);
+  const geology = faults ? {
+    source: FAULTS_SOURCE,
+    lines: faultLines(faults, origin),
+    nearest: nearestFault(origin, faults),
+    test: faultProximityTest(uniqueSites(places.filter(p => p.lineWeight >= 2)), faults, origin, r),
+  } : null;
+  return { radius: r, places, markers: near, ley, synchronic: sync, famous: famousLines(origin), geology, wikidata: wdPlaces != null, wikipedia: wpStories != null, areaStories };
 }
