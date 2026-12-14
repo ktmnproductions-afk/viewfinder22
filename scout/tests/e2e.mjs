@@ -275,6 +275,11 @@ try {
   check('ley-style alignment found through the four sites', /Alignment 1: [4-7] sites/.test(lineText), lineText.replace(/\s+/g, ' ').slice(0, 600));
   check('famous claimed line with distance', /Saint Michael’s line/.test(lineText) && /\d+ km from your pin/.test(lineText));
   check('synchronic lines explained', /Damanhur/.test(lineText));
+  check('chance tests shown with p values', /Ley lines vs\. chance/.test(lineText) && /p ≈ /.test(lineText), lineText.replace(/\s+/g, ' ').slice(0, 400));
+  check('Damanhur pole-to-pole line worked out from its own words', /Pole-to-pole line through the Hall/.test(lineText) && /From Damanhur’s words/i.test(lineText));
+  check('active faults measured near the pin (GEM data)', /Active faults/.test(lineText) && /nearest mapped active fault is/.test(lineText) && /Measured/i.test(lineText), lineText.replace(/\s+/g, ' ').slice(-500));
+  await page.$eval('.line-science', el => el.scrollIntoView());
+  await page.screenshot({ path: `${shots}/5b-line-science.png` });
   const mPins = await page.$$eval('.mk.mystic', e => e.length);
   check('energy & myth pins on the map, each with its icon', mPins === mNames.length && (await page.$$eval('.mk.mystic svg', e => e.length)) === mPins, `${mPins} pins`);
   check('lines drawn on the map', await page.evaluate(() => window.photoScout.map.getSource('mystic-lines').serialize().data.features.length >= 3));

@@ -420,3 +420,63 @@ test('legends: stories attach to mapped places or become places of their own', (
   assert.ok(areaStories.some(s => s.id === 'kastav-zvoncari'));
   assert.equal(places[0].stories.length > 0, true, 'places with stories come first');
 });
+
+import { leySignificance, syncSignificance, hallMeridian, distanceToPolyline, nearestFault, faultProximityTest, faultTiles, faultLines, verdict } from '../js/linescience.js';
+import { readFileSync } from 'node:fs';
+
+test('line science: ley alignments are tested against random sets, reproducibly', async () => {
+  const o = { lat: 45.33, lng: 14.44 };
+  // A real 6-site line plus scattered sites: the line stands out from chance.
+  const line = [0, 1, 2, 3, 4, 5].map(i => ({ ...destination(o, 60, -3000 + i * 1200), lineWeight: 3, sig: `l${i}` }));
+  const scatter = Array.from({ length: 14 }, (_, i) => ({ ...destination(o, i * 47 % 360, 800 + (i * 337) % 3500), lineWeight: 3, sig: `s${i}` }));
+  const pool = [...line, ...scatter];
+  const opts = { minPoints: 4, minLength: 1500, tolerance: 50 };
+  const found = detectAlignments(pool, o, { ...opts, maxLines: 150 });
+  const best = Math.max(...found.map(l => l.distinct));
+  assert.ok(best >= 6);
+  const t1 = await leySignificance(pool, o, 4500, opts, found.length, best, { trials: 10 });
+  const t2 = await leySignificance(pool, o, 4500, opts, found.length, best, { trials: 10 });
+  assert.deepEqual(t1, t2, 'same seed, same answer');
+  assert.ok(t1.uniform.bestP < 0.2, JSON.stringify(t1.uniform));
+  assert.ok(t1.p > 0 && t1.p <= 1);
+  assert.match(verdict(0.005), /very unlikely/);
+  assert.match(verdict(0.5), /chance alone/);
+});
+
+test('line science: synchronic candidates are tested against chance', () => {
+  const pts = Array.from({ length: 12 }, (_, i) => destination(rijeka, i * 30, 1000 + i * 200));
+  const t = syncSignificance(pts, rijeka, 5000, 3, { trials: 50 });
+  assert.equal(t.trials, 50);
+  assert.ok(t.mean >= 1 && t.p > 0 && t.p <= 1);
+});
+
+test('line science: Damanhur\'s pole-to-pole line is the Hall\'s meridian', () => {
+  const m = hallMeridian(rijeka);
+  assert.equal(m.claim, 'derived');
+  assert.ok(m.path.every(p => p.lng === DAMANHUR.lng));
+  // Rijeka (14.44° E, 45.33° N) is about 6.69° of longitude east: ~523 km at that latitude.
+  near(m.distanceFromPin, 6371008.8 * Math.asin(Math.sin((rijeka.lng - DAMANHUR.lng) * Math.PI / 180) * Math.cos(rijeka.lat * Math.PI / 180)), 1);
+  assert.ok(m.distanceFromPin > 500000 && m.distanceFromPin < 540000);
+  assert.ok(hallMeridian(DAMANHUR).distanceFromPin < 1);
+});
+
+test('line science: active faults (GEM tiles) and the proximity test', () => {
+  const idx = JSON.parse(readFileSync(new URL('../data/faults/index.json', import.meta.url)));
+  assert.ok(idx.tiles.includes('45_10'), 'Rijeka tile exists');
+  assert.deepEqual(faultTiles(rijeka, 5000), ['45_10']);
+  const faults = JSON.parse(readFileSync(new URL('../data/faults/45_10.json', import.meta.url)));
+  assert.ok(faults.length > 20 && faults.every(f => f.c.length >= 2));
+  const nf = nearestFault(rijeka, faults);
+  assert.ok(nf.dist < 30000, `nearest fault to Rijeka ${nf.dist}`);
+  // Distance to a polyline: a point 1 km north of a west–east segment.
+  const seg = [[14.0, 45.0], [14.2, 45.0]];
+  near(distanceToPolyline({ lat: 45.0 + 1000 / 111320, lng: 14.1 }, seg), 1000, 2);
+  // Sites sitting on a fault are closer than random points: low p.
+  const fault = { c: [[14.40, 45.30], [14.48, 45.36]], n: 'Test' };
+  const on = Array.from({ length: 10 }, (_, i) => ({ lat: 45.30 + i * 0.006, lng: 14.40 + i * 0.008 }));
+  const t = faultProximityTest(on, [fault], rijeka, 6000, { trials: 100 });
+  assert.ok(t.observed < 50 && t.p < 0.05, JSON.stringify(t));
+  const fl = faultLines([fault], rijeka);
+  assert.equal(fl[0].claim, 'measured');
+  assert.equal(fl[0].name, 'Test fault');
+});

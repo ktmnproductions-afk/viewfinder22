@@ -265,6 +265,8 @@ details.more summary { cursor: pointer; color: var(--lime2); font-size: 12px; ma
 .app .claim.claimed { color: #a63cc4; border-color: rgba(166, 60, 196, .35); }
 .app .claim.computed { color: #13857a; border-color: rgba(19, 133, 122, .35); }
 .app .claim.traditional { color: #8a6a2c; border-color: rgba(138, 106, 44, .35); }
+.app .claim.measured { color: #b23a24; border-color: rgba(178, 58, 36, .4); }
+.app .claim.derived { color: #1f6f9e; border-color: rgba(31, 111, 158, .35); }
 
 .attribution { font-size: 10px; color: var(--muted); margin: var(--space-5) calc(-1 * var(--space-4)) 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); }
 .attribution a { color: var(--muted); }
@@ -327,7 +329,7 @@ details.more summary { cursor: pointer; color: var(--lime2); font-size: 12px; ma
 :root {
   --megalith: #d8c9a3; --mound: #c9a77c; --ancient: #e0b98f; --holywell: #8fe3dc; --shrine: #ffb3c7;
   --sacred: #a6e38f; --myth: #d4b3ff; --energy: #e58cff; --curiosity: #ffd29a;
-  --line-ley: #e58cff; --line-synchronic: #5fe0d0; --line-famous: #ffd76e;
+  --line-ley: #e58cff; --line-synchronic: #5fe0d0; --line-famous: #ffd76e; --line-fault: #e0533a;
 }
 .badge.megalith, .mk.megalith, .mk-dot.megalith { background: var(--megalith); }
 .badge.mound, .mk.mound, .mk-dot.mound { background: var(--mound); }
@@ -341,6 +343,7 @@ details.more summary { cursor: pointer; color: var(--lime2); font-size: 12px; ma
 .badge.line-ley, .mk-dot.line-ley { background: var(--line-ley); }
 .badge.line-synchronic, .mk-dot.line-synchronic { background: var(--line-synchronic); }
 .badge.line-famous, .mk-dot.line-famous { background: var(--line-famous); }
+.badge.line-fault, .mk-dot.line-fault { background: var(--line-fault); }
 .mk.mystic { border-radius: 50% 6px 50% 6px; }
 .claim { display: inline-block; font: 600 10px var(--font); letter-spacing: .03em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; }
 .claim.claimed { color: var(--energy); border-color: rgba(229, 140, 255, .45); }
@@ -352,6 +355,12 @@ details.more summary { cursor: pointer; color: var(--lime2); font-size: 12px; ma
 .line-item.active { border-color: var(--lime); }
 .line-item .links { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: 4px; }
 ul.sites { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
+/* "Can it be calculated?" box: measured results vs. belief. */
+.line-science { background: var(--panel2); border-radius: 12px; padding: 10px 12px; margin: 0 0 var(--space-3); font-size: 13px; }
+.line-science h4 { margin: 0 0 4px; font-size: 13px; }
+.line-science ul { margin: 4px 0 0; padding-left: 18px; }
+.line-science li { margin: 2px 0; }
+.line-science .p { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Legends & folklore (subject card and Energy & myth layer). */
 :root { --witch: #ff9f7a; --legend: #f2d27a; }

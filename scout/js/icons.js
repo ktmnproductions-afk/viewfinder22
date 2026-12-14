@@ -24,6 +24,7 @@ const P = {
   curiosity: '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/>',
   ley: '<path d="M3 21L21 3"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="5.5" r="2"/>',
   synchronic: '<path d="M2 8c4-4 8 4 12 0s6-2 8 0M2 16c4 4 8-4 12 0s6 2 8 0"/><circle cx="12" cy="12" r="2"/>',
+  fault: '<path d="M3 20l5-6 3 3 4-7 3 2 3-8"/><path d="M3 13l3 1M15 20l2-4"/>',
   famous: '<path d="M20 4L9.5 14.5M20 4h-4.5M20 4v4.5M6.5 11.5l6 6M4 20l3.8-3.8"/>',
   witch: '<path d="M3 19h18"/><path d="M6 19c1.5-2 2.5-6 4-10s3-6.5 7-7c-2 2.5-2.5 5-2 8s1.5 6.5 3 9"/><path d="M8.6 14h7.2"/>',
   legend: '<path d="M12 6.5C10 5 6.5 4.5 3 5v14c3.5-.5 7 0 9 1.5 2-1.5 5.5-2 9-1.5V5c-3.5-.5-7 0-9 1.5z"/><path d="M12 6.5V20"/>',

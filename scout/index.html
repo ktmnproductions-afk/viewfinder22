@@ -11,9 +11,9 @@
   <link rel="preconnect" href="https://overpass-api.de" crossorigin>
   <link rel="preconnect" href="https://maps.mail.ru" crossorigin>
   <link rel="preconnect" href="https://photon.komoot.io" crossorigin>
-  <meta name="scout-build" content="202612132215">
-  <link rel="stylesheet" href="vendor/maplibre-gl.css?v=202612132215">
-  <link rel="stylesheet" href="styles.css?v=202612132215">
+  <meta name="scout-build" content="202612141247">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css?v=202612141247">
+  <link rel="stylesheet" href="styles.css?v=202612141247">
 </head>
 <body>
   <div id="map" aria-label="Map. Click or tap anywhere to drop a pin."></div>
@@ -179,31 +179,32 @@
       navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
     }
   </script>
-  <script src="vendor/maplibre-gl.js?v=202612132215"></script>
+  <script src="vendor/maplibre-gl.js?v=202612141247"></script>
   <!-- Every file carries the build version, so a browser never mixes a new page with old cached
        styles or scripts (GitHub Pages lets browsers keep files for 10 minutes). After any change in
        scout/, run: node scout/tools/bump-build.mjs  (the unit tests and CI check it). -->
   <script type="importmap">
     {
       "imports": {
-        "./js/api.js": "./js/api.js?v=202612132215",
-        "./js/geo.js": "./js/geo.js?v=202612132215",
-        "./js/icons.js": "./js/icons.js?v=202612132215",
-        "./js/ideas.js": "./js/ideas.js?v=202612132215",
-        "./js/layers.js": "./js/layers.js?v=202612132215",
-        "./js/longexposure.js": "./js/longexposure.js?v=202612132215",
-        "./js/lore.js": "./js/lore.js?v=202612132215",
-        "./js/main.js": "./js/main.js?v=202612132215",
-        "./js/mystic.js": "./js/mystic.js?v=202612132215",
-        "./js/optics.js": "./js/optics.js?v=202612132215",
-        "./js/places.js": "./js/places.js?v=202612132215",
-        "./js/scan.js": "./js/scan.js?v=202612132215",
-        "./js/store.js": "./js/store.js?v=202612132215",
-        "./js/sun.js": "./js/sun.js?v=202612132215",
-        "./js/vantage.js": "./js/vantage.js?v=202612132215"
+        "./js/api.js": "./js/api.js?v=202612141247",
+        "./js/geo.js": "./js/geo.js?v=202612141247",
+        "./js/icons.js": "./js/icons.js?v=202612141247",
+        "./js/ideas.js": "./js/ideas.js?v=202612141247",
+        "./js/layers.js": "./js/layers.js?v=202612141247",
+        "./js/linescience.js": "./js/linescience.js?v=202612141247",
+        "./js/longexposure.js": "./js/longexposure.js?v=202612141247",
+        "./js/lore.js": "./js/lore.js?v=202612141247",
+        "./js/main.js": "./js/main.js?v=202612141247",
+        "./js/mystic.js": "./js/mystic.js?v=202612141247",
+        "./js/optics.js": "./js/optics.js?v=202612141247",
+        "./js/places.js": "./js/places.js?v=202612141247",
+        "./js/scan.js": "./js/scan.js?v=202612141247",
+        "./js/store.js": "./js/store.js?v=202612141247",
+        "./js/sun.js": "./js/sun.js?v=202612141247",
+        "./js/vantage.js": "./js/vantage.js?v=202612141247"
       }
     }
   </script>
-  <script type="module" src="js/main.js?v=202612132215"></script>
+  <script type="module" src="js/main.js?v=202612141247"></script>
 </body>
 </html>
