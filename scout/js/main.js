@@ -469,7 +469,7 @@ function renderParking() {
 // ---------- Subject detail ----------
 function vantageCard(v, i, target) {
   const los = v.los.status === 'clear'
-    ? `<span class="ok">Clear over the terrain</span>`
+    ? `<span class="ok">Clear over the terrain${v.los.margin > 0 ? ` by ${v.los.margin} m` : ''}</span>`
     : v.los.status === 'blocked'
       ? `<span class="bad">Terrain may block the view (${Math.abs(v.los.margin)} m)</span>`
       : v.los.status === 'onsite' ? '<span class="ok">You stand on the line itself</span>'
@@ -483,13 +483,14 @@ function vantageCard(v, i, target) {
       <div class="vantage-head">
         <span class="badge camera" aria-hidden="true">${i + 1}</span>
         <div class="body">
-          <span class="title">${esc(v.spotLabel)}${v.name ? `: ${esc(v.name)}` : ''}</span>
-          <span class="meta">${formatDistance(v.distance)} away, looking ${v.viewCompass} (${Math.round(v.viewBearing)}°)${spotLE}</span>
+          <span class="title">${v.near ? `From ${esc(v.near)}` : `${esc(v.spotLabel)}${v.name ? `: ${esc(v.name)}` : ''}`}</span>
+          <span class="meta">${v.near ? `${esc(v.spotLabel)}${v.name ? `: ${esc(v.name)}` : ''} · ` : ''}${formatDistance(v.distance)} away, looking ${v.viewCompass} (${Math.round(v.viewBearing)}°)${spotLE}</span>
         </div>
       </div>
       <dl class="facts">
         <dt>Lens</dt><dd><b>${v.lens.focal} mm</b> (≈${v.lens.equivalent} mm full-frame, ${Math.round(v.lens.fov)}° wide)${v.lens.note ? `<br><span class="warn">${esc(v.lens.note)}</span>` : ''}</dd>
         <dt>Sightline</dt><dd>${los}</dd>
+        ${v.wide ? `<dt>In view</dt><dd>${v.wide === 'whole' ? '<span class="ok">The whole place, end to end</span>' : v.wide === 'part' ? 'Most of the place; one end hides behind the terrain' : 'The centre; both ends hide behind the terrain'}</dd>` : ''}
         ${height ? `<dt>Height</dt><dd>${height}</dd>` : ''}
         ${light ? `<dt>Light</dt><dd>${esc(light)}</dd>` : ''}
       </dl>
@@ -711,7 +712,9 @@ function runTownViews(signal) {
 
 function renderVantages(res, target, mode, container) {
   const list = res.vantages;
-  const head = res.lineMode ? '<p class="small-print muted">Stand at either end, camera low, and look along the line. 18–24 mm makes it stretch into the frame.</p>' : `<p class="small-print muted">Checked ${res.checked} spots ${formatDistance(res.band.near)}–${formatDistance(res.band.far)} away, sized for a ${Math.round(res.band.size)} m ${res.band.axis === 'height' ? 'tall' : 'wide'} subject (${esc(res.band.sizeSource)}) on the ${CAMERA.minFocal}–${CAMERA.maxFocal} mm.${res.terrainChecked ? ` Sightlines use 90 m terrain data, so buildings and trees are not included.` : ' Terrain data was unavailable, so sightlines are not checked.'}</p>`;
+  const head = res.lineMode ? '<p class="small-print muted">Stand at either end, camera low, and look along the line. 18–24 mm makes it stretch into the frame.</p>'
+    : res.terrainSource === 'terrain' ? `<p class="small-print muted">Searched the hills and valleys all around, ${formatDistance(res.band.near)}–${formatDistance(res.band.far)} away: ${esc(target.name || 'this place')} can be seen from about ${Math.round(100 * res.seenFrom / Math.max(1, res.checked))}% of them. These are the best spots on a path or street, with a clear sightline over the terrain (30 m terrain data, so trees and buildings are not included), sized for the ${CAMERA.minFocal}–${CAMERA.maxFocal} mm.</p>`
+    : `<p class="small-print muted">Checked ${res.checked} spots ${formatDistance(res.band.near)}–${formatDistance(res.band.far)} away, sized for a ${Math.round(res.band.size)} m ${res.band.axis === 'height' ? 'tall' : 'wide'} subject (${esc(res.band.sizeSource)}) on the ${CAMERA.minFocal}–${CAMERA.maxFocal} mm.${res.terrainChecked ? ` Sightlines use 90 m terrain data, so buildings and trees are not included.` : ' Terrain data was unavailable, so sightlines are not checked.'}</p>`;
   if (!list.length) {
     container.innerHTML = head + '<div class="empty">No mapped paths or viewpoints at the right distance. Try the satellite map to look for open ground.</div>';
     return;

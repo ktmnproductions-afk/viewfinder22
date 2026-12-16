@@ -5,7 +5,7 @@ A browser app for planning photographs anywhere in the world. Drop a pin, and it
 - **Parking:** the nearest free car parks first, then ones whose fee isn't mapped ("check on site"), then paid ones.
 - **Things worth shooting:** castles, churches, statues, hills, viewpoints and more, ranked by a photo score.
 - **Where to stand:** for any subject, camera positions you can reach (paths, squares, piers, viewpoints) at the distance where it fills the frame on a Canon R50 with the RF-S 18–150 mm lens. Each one has a focal length, a terrain sightline check, its height relative to the subject and the best golden-hour light.
-- **Views of here:** spots with a view back onto the place you pinned.
+- **Views of here:** where the place you pinned can really be seen from. The app loads the terrain all around (30 m elevation tiles), sweeps sightlines out from the pin across valleys and ridges, keeps the spots on a path or street with a clear view at a good focal length, and names the village each one is in (for Kastav: from Viškovo across the valley). Each says whether the whole place or only part of it is in view.
 - **Photo layers**, each with its own icon: long exposure, reflections, leading lines, rooftops and towers to climb, and hidden gems (photogenic places with almost no photos on Wikimedia Commons).
 - **Light:** golden and blue hour for any date, sunrise and sunset directions on the map, cloud and wind forecast, tripod advice.
 - **Photo ideas** with composition and R50 settings, plus an ND filter exposure calculator.
@@ -30,7 +30,8 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 | `js/scan.js` | The one Overpass request per pin: sights, photo layers and parking together, split by marker elements |
 | `js/places.js` | Subject and parking queries, classification, photo score, free/paid/check-on-site |
 | `js/layers.js` | Reflections, leading lines (straightness ≥ 0.88), rooftops, hidden gems |
-| `js/vantage.js` | Camera positions: distance band from the zoom range, ring sampling, snapping to walkable ways, terrain sightline |
+| `js/vantage.js` | Camera positions: distance band from the zoom range, ring sampling, snapping to walkable ways, terrain sightline. Wide views (towns, peaks) start from the terrain viewshed instead |
+| `js/terrain.js` | Terrarium elevation tiles (AWS Open Data) decoded in the browser, viewshed sweep from the target, sightlines |
 | `js/optics.js` | R50 sensor maths: focal length for a subject size and distance, field of view |
 | `js/sun.js` | Sun position and golden/blue hour (SunCalc algorithm) |
 | `js/longexposure.js` | ND exposure maths, long-exposure scenes, wind advice |
@@ -42,7 +43,7 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 
 ## Limits to know
 
-- Sightlines use a 90 m terrain model: hills block views, buildings and trees don't. Check the spot on the satellite map.
+- Sightlines use a 90 m terrain model for close subjects and 30 m tiles for towns and peaks: hills block views, buildings and trees don't. Check the spot on the satellite map.
 - Parking comes from OpenStreetMap. A mapped car park doesn't guarantee space, legal access or the current price.
 - Subject sizes are typical values unless OpenStreetMap has a mapped height.
 
