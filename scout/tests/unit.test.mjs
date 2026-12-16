@@ -6,7 +6,8 @@ import { focalFor, distanceFor, lensAdvice, horizontalFov, subjectSize } from '.
 import { sunTimes, sunPosition, lightingFor } from '../js/sun.js';
 import { parseShutter, ndTime, formatSeconds, windAdvice } from '../js/longexposure.js';
 import { classify, toSubjects, parkingFee, toParking } from '../js/places.js';
-import { distanceBand, candidatesFrom, lineOfSight } from '../js/vantage.js';
+import { distanceBand, candidatesFrom, lineOfSight, findVantages, nearestPlace } from '../js/vantage.js';
+import { viewshed, sightline, setTileLoader } from '../js/terrain.js';
 import { toLayerItems, straightness, markHiddenGems } from '../js/layers.js';
 import { ideasFor } from '../js/ideas.js';
 import { uniqueSites, classifyMystic, toMysticPlaces, detectAlignments, chanceAlignments, synchronicCandidates, famousLines, rhumbPath, distanceToRhumb, crossTrack, mysticQuery, toWikidataPlaces, mergePlaces, DAMANHUR } from '../js/mystic.js';
@@ -479,4 +480,79 @@ test('line science: active faults (GEM tiles) and the proximity test', () => {
   const fl = faultLines([fault], rijeka);
   assert.equal(fl[0].claim, 'measured');
   assert.equal(fl[0].name, 'Test fault');
+});
+
+// A synthetic landscape: the town on a 100 m hill, a 250 m ridge 2 km to its
+// west, and a village on a gentle slope 3 km to its east.
+function hillsDEM(town) {
+  const east = (p) => (p.lng - town.lng) * 111320 * Math.cos(town.lat * Math.PI / 180);
+  const north = (p) => (p.lat - town.lat) * 111320;
+  return {
+    pixel: 30,
+    elevation(p) {
+      const x = east(p), y = north(p);
+      const hill = 100 * Math.exp(-(x * x + y * y) / (2 * 400 * 400));
+      const ridge = 250 * Math.exp(-((x + 2000) ** 2) / (2 * 150 * 150));
+      const slope = x > 0 ? x * 0.01 : 0;
+      return 50 + hill + ridge + slope;
+    },
+  };
+}
+
+test('terrain: viewshed sees the town across the valley, not behind the ridge', () => {
+  const town = { lat: 45.37, lng: 14.35 };
+  const dem = hillsDEM(town);
+  const vs = viewshed(dem, town, { aimH: 10, minDist: 500, maxDist: 5000, bearingStep: 10, skipNear: 200 });
+  const at = (brg, d) => vs.samples.find(s => s.bearing === brg && Math.abs(s.d - d) < 20);
+  assert.equal(at(90, 3000).visible, true, 'village to the east sees the town');
+  assert.equal(at(270, 1990).visible, true, 'top of the ridge sees the town');
+  assert.equal(at(270, 3500).visible, false, 'behind the ridge it is hidden');
+  assert.equal(sightline(dem, destination(town, 270, 3500), town).status, 'blocked');
+  assert.equal(sightline(dem, destination(town, 90, 3000), town).status, 'clear');
+});
+
+test('terrain: nearest named place labels a spot', () => {
+  const p = { lat: 45.37, lng: 14.38 };
+  const places = [
+    { ...destination(p, 0, 300), name: 'Hamlet', kind: 'hamlet' },
+    { ...destination(p, 90, 200), name: 'Viškovo', kind: 'village' },
+    { ...destination(p, 180, 5000), name: 'Far town', kind: 'town' },
+  ];
+  assert.equal(nearestPlace(p, places).name, 'Viškovo');
+  assert.equal(nearestPlace(destination(p, 180, 12000), places), null);
+});
+
+test('vantage: town views come from the terrain and avoid the hidden side', async () => {
+  const town = { lat: 45.37, lng: 14.35, name: 'Hilltown', kind: 'town', tags: {} };
+  const dem = hillsDEM(town);
+  // Feed the synthetic landscape through real Terrarium-encoded pixels.
+  setTileLoader(async url => {
+    const [z, x, y] = url.match(/(\d+)\/(\d+)\/(\d+)\.png/).slice(1).map(Number);
+    const px = new Uint8Array(256 * 256 * 3);
+    for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
+      const n = 2 ** z, lng = (x + (i + 0.5) / 256) / n * 360 - 180;
+      const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (j + 0.5) / 256) / n))) * 180 / Math.PI;
+      const v = dem.elevation({ lat, lng }) + 32768, o = (j * 256 + i) * 3;
+      px[o] = Math.floor(v / 256); px[o + 1] = Math.floor(v % 256); px[o + 2] = Math.round((v % 1) * 256) & 255;
+    }
+    return px;
+  });
+  const village = destination(town, 90, 3000);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ elements: [
+    { type: 'node', id: 1, lat: village.lat, lon: village.lng, tags: { place: 'village', name: 'Eastvillage' } },
+  ] }), { headers: { 'content-type': 'application/json' } });
+  try {
+    const res = await findVantages(town, { mode: 'town' });
+    assert.equal(res.terrainSource, 'terrain');
+    assert.ok(res.vantages.length >= 3, `${res.vantages.length} views`);
+    for (const v of res.vantages) {
+      const east = distance(v, town) * Math.sin(bearing(town, v) * Math.PI / 180);
+      assert.ok(!(east < -2300), `view at ${Math.round(east)} m east is behind the ridge`);
+      assert.equal(v.los.status, 'clear');
+    }
+    assert.ok(res.vantages.some(v => v.near === 'Eastvillage'), 'a view is labelled from the village');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

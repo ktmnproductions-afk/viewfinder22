@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { flatTerrarium } from './lib/png.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const shots = process.env.SHOTS || '/tmp/scout-shots';
@@ -82,7 +83,8 @@ const forecastHours = () => {
   return { utc_offset_seconds: 3600, timezone: 'Europe/Zagreb', hourly: { time, cloud_cover: cloud, precipitation_probability: rain, wind_speed_10m: wind } };
 };
 
-const stats = { overpass: 0, area: 0, mystic: 0, sparql: 0, wpArea: 0, wpText: 0 };
+const TERRAIN = flatTerrarium(10);
+const stats = { terrain: 0, overpass: 0, area: 0, mystic: 0, sparql: 0, wpArea: 0, wpText: 0 };
 async function routeAll(context) {
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, async route => {
     const url = route.request().url();
@@ -134,6 +136,7 @@ async function routeAll(context) {
     if (url.includes('commons.wikimedia.org')) {
       return json(route, { query: { pages: { 1: { title: 'File:Trsat.jpg', coordinates: [{ lat: 45.33, lon: 14.45 }], imageinfo: [{ thumburl: 'https://upload.wikimedia.org/x.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Trsat.jpg', extmetadata: { Artist: { value: 'Someone' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] } } } });
     }
+    if (url.includes('elevation-tiles-prod/terrarium')) { stats.terrain++; return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: TERRAIN }); }
     if (/\.(png|jpe?g|webp)(\?|$)/.test(url) || url.includes('arcgisonline')) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
     return route.fulfill({ status: 404, body: '' });
   });
@@ -168,6 +171,7 @@ try {
   const cameraPins = await page.$$eval('.mk.camera', e => e.length);
   check('views of the place load on their own', autoViews >= 3 && cameraPins === autoViews && (await page.textContent('#viewsCount')) === String(autoViews), `${autoViews} views, ${cameraPins} camera pins`);
   check('views ask for focal lengths', /\d+ mm/.test(await page.textContent('#townViews')));
+  check('views of the place come from the terrain', stats.terrain > 0 && (await page.textContent('#townViews')).includes('Searched the hills and valleys'), `${stats.terrain} terrain tiles`);
   check('two map data requests in all', stats.overpass === 2, `${stats.overpass} requests`);
   await page.waitForFunction(() => !window.photoScout.map.isMoving());
   check('place name from reverse geocoding', (await page.textContent('#placeName')) === 'Rijeka');
