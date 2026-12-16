@@ -19,9 +19,9 @@ const [lat, lng, name] = process.argv.length > 3 ? [+process.argv[2], +process.a
 const target = { lat, lng, name, kind: 'town', tags: {} };
 const t0 = Date.now();
 const res = await findVantages(target, { mode: 'town', date: new Date() });
-console.log(`${name}: ${res.vantages.length} views in ${Date.now() - t0} ms; seen from ${res.seenFrom} of ${res.checked} terrain points (${res.terrainSource || 'rings'})`);
+console.log(`${name}: ${res.vantages.length} views (${res.mappedViews} mapped viewpoints, ${res.hiddenMapped} mapped but hidden) in ${Date.now() - t0} ms; seen from ${res.seenFrom} of ${res.checked} terrain points (${res.terrainSource || 'rings'})`);
 for (const v of res.vantages) {
-  console.log(`  ${v.score}  ${v.near ? 'from ' + v.near : v.spotLabel}${v.name ? ' (' + v.name + ')' : ''}: ${(v.distance / 1000).toFixed(1)} km, looking ${v.viewCompass}, ${v.lens.focal} mm, ${v.wide || ''}, ${v.los.status} ${v.los.margin ?? ''} m, ${v.lat.toFixed(5)},${v.lng.toFixed(5)}`);
+  console.log(`  ${v.score} [${v.source}] ${v.near ? 'from ' + v.near : v.spotLabel}${v.name ? ' (' + v.name + ')' : ''}: ${(v.distance / 1000).toFixed(1)} km, looking ${v.viewCompass}, ${v.lens.focal} mm, ${v.wide || ''}, ${v.los.status} ${v.los.margin ?? ''} m, ${v.lat.toFixed(5)},${v.lng.toFixed(5)}`);
 }
 if (name === 'Kastav') {
   const viskovo = { lat: 45.37572, lng: 14.384 };

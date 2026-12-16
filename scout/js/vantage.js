@@ -379,7 +379,7 @@ async function findWideViews(target, band, { mode, date, signal, max }) {
   }
   for (const f of fixed) {
     const d = distance(target, f);
-    if (d >= minDist * 0.7 && d <= maxDist) spots.push({ ...f, fixed: true });
+    if (d >= 250 && d <= maxDist) spots.push({ ...f, fixed: true });
   }
 
   // Aim points across the place, to see whether the whole of it is in view.
@@ -414,17 +414,30 @@ async function findWideViews(target, band, { mode, date, signal, max }) {
       near: near ? near.name : '', nearDistance: near ? Math.round(near.d) : null,
       distance: d, viewBearing: view, viewCompass: compass(view), fromTarget: bearing(target, s),
       lens, los, elevDiff: Math.round(elev - tElev), light, wide, score: Math.round(score),
+      source: s.fixed ? 'mapped' : 'computed',
     });
   }
 
   results.sort((a, b) => b.score - a.score);
+  // Viewpoints and summits mapped in OpenStreetMap that can see the place
+  // always stay in the list; computed spots fill the directions they miss.
   const chosen = [];
   for (const r of results) {
+    if (r.source !== 'mapped' || r.los.status !== 'clear') continue;
+    if (chosen.some(c => distance(c, r) < 150)) continue;
+    chosen.push(r);
+    if (chosen.length >= 4) break;
+  }
+  const mappedCount = chosen.length;
+  const total = Math.max(max, mappedCount + (town ? 6 : 4));
+  for (const r of results) {
+    if (r.source === 'mapped' || chosen.length >= total) continue;
     if (chosen.some(c => Math.abs(angleDiff(c.fromTarget, r.fromTarget)) < 30 && Math.abs(c.distance - r.distance) < Math.max(c.distance, r.distance) * 0.5)) continue;
     if (r.near && chosen.filter(c => c.near === r.near).length >= 2) continue;
     chosen.push(r);
-    if (chosen.length >= max) break;
   }
+  chosen.sort((a, b) => b.score - a.score);
+  const hiddenMapped = results.filter(r => r.source === 'mapped' && r.los.status !== 'clear').length;
   return {
     band: { ...band, near: minDist, far: maxDist },
     vantages: chosen,
@@ -433,6 +446,8 @@ async function findWideViews(target, band, { mode, date, signal, max }) {
     blocked: vs.samples.length - visible.length,
     terrainChecked: true,
     terrainSource: 'terrain',
+    mappedViews: mappedCount,
+    hiddenMapped,
     camera: CAMERA,
   };
 }

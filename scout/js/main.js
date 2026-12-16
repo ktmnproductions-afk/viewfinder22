@@ -484,7 +484,7 @@ function vantageCard(v, i, target) {
         <span class="badge camera" aria-hidden="true">${i + 1}</span>
         <div class="body">
           <span class="title">${v.near ? `From ${esc(v.near)}` : `${esc(v.spotLabel)}${v.name ? `: ${esc(v.name)}` : ''}`}</span>
-          <span class="meta">${v.near ? `${esc(v.spotLabel)}${v.name ? `: ${esc(v.name)}` : ''} · ` : ''}${formatDistance(v.distance)} away, looking ${v.viewCompass} (${Math.round(v.viewBearing)}°)${spotLE}</span>
+          <span class="meta">${v.source === 'mapped' ? '<b>Mapped in OpenStreetMap</b> · ' : v.source === 'computed' ? 'Worked out from the terrain · ' : ''}${v.near ? `${esc(v.spotLabel)}${v.name ? `: ${esc(v.name)}` : ''} · ` : ''}${formatDistance(v.distance)} away, looking ${v.viewCompass} (${Math.round(v.viewBearing)}°)${spotLE}</span>
         </div>
       </div>
       <dl class="facts">
@@ -713,7 +713,7 @@ function runTownViews(signal) {
 function renderVantages(res, target, mode, container) {
   const list = res.vantages;
   const head = res.lineMode ? '<p class="small-print muted">Stand at either end, camera low, and look along the line. 18–24 mm makes it stretch into the frame.</p>'
-    : res.terrainSource === 'terrain' ? `<p class="small-print muted">Searched the hills and valleys all around, ${formatDistance(res.band.near)}–${formatDistance(res.band.far)} away: ${esc(target.name || 'this place')} can be seen from about ${Math.round(100 * res.seenFrom / Math.max(1, res.checked))}% of them. These are the best spots on a path or street, with a clear sightline over the terrain (30 m terrain data, so trees and buildings are not included), sized for the ${CAMERA.minFocal}–${CAMERA.maxFocal} mm.</p>`
+    : res.terrainSource === 'terrain' ? `<p class="small-print muted">Searched the hills and valleys all around, ${formatDistance(res.band.near)}–${formatDistance(res.band.far)} away: ${esc(target.name || 'this place')} can be seen from about ${Math.round(100 * res.seenFrom / Math.max(1, res.checked))}% of them. These are the best spots on a path or street, with a clear sightline over the terrain (30 m terrain data, so trees and buildings are not included), sized for the ${CAMERA.minFocal}–${CAMERA.maxFocal} mm. ${res.mappedViews ? `${res.mappedViews} ${res.mappedViews === 1 ? 'is a viewpoint' : 'are viewpoints'} mapped in OpenStreetMap; the rest are worked out from the terrain, not known photo spots.` : 'None of the mapped viewpoints nearby can see it, so all of these are worked out from the terrain, not known photo spots.'}${res.hiddenMapped ? ` ${res.hiddenMapped} mapped ${res.hiddenMapped === 1 ? 'viewpoint is' : 'viewpoints are'} left out because hills block the view onto it.` : ''}</p>`
     : `<p class="small-print muted">Checked ${res.checked} spots ${formatDistance(res.band.near)}–${formatDistance(res.band.far)} away, sized for a ${Math.round(res.band.size)} m ${res.band.axis === 'height' ? 'tall' : 'wide'} subject (${esc(res.band.sizeSource)}) on the ${CAMERA.minFocal}–${CAMERA.maxFocal} mm.${res.terrainChecked ? ` Sightlines use 90 m terrain data, so buildings and trees are not included.` : ' Terrain data was unavailable, so sightlines are not checked.'}</p>`;
   if (!list.length) {
     container.innerHTML = head + '<div class="empty">No mapped paths or viewpoints at the right distance. Try the satellite map to look for open ground.</div>';

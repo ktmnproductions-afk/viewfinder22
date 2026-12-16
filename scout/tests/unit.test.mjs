@@ -538,9 +538,13 @@ test('vantage: town views come from the terrain and avoid the hidden side', asyn
     return px;
   });
   const village = destination(town, 90, 3000);
+  const belvedere = destination(town, 200, 1200);
+  const hiddenVp = destination(town, 270, 3500);
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ elements: [
     { type: 'node', id: 1, lat: village.lat, lon: village.lng, tags: { place: 'village', name: 'Eastvillage' } },
+    { type: 'node', id: 2, lat: belvedere.lat, lon: belvedere.lng, tags: { tourism: 'viewpoint', name: 'Belvedere' } },
+    { type: 'node', id: 3, lat: hiddenVp.lat, lon: hiddenVp.lng, tags: { tourism: 'viewpoint', name: 'Behind the ridge' } },
   ] }), { headers: { 'content-type': 'application/json' } });
   try {
     const res = await findVantages(town, { mode: 'town' });
@@ -552,6 +556,9 @@ test('vantage: town views come from the terrain and avoid the hidden side', asyn
       assert.equal(v.los.status, 'clear');
     }
     assert.ok(res.vantages.some(v => v.near === 'Eastvillage'), 'a view is labelled from the village');
+    assert.ok(res.vantages.some(v => v.name === 'Belvedere' && v.source === 'mapped'), 'mapped viewpoint that sees the town is kept');
+    assert.ok(!res.vantages.some(v => v.name === 'Behind the ridge'), 'mapped viewpoint behind the ridge is left out');
+    assert.equal(res.hiddenMapped, 1);
   } finally {
     globalThis.fetch = realFetch;
   }
