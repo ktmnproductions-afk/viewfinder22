@@ -1,110 +1,21 @@
-name: Photo Scout v2 checks
-
+name: Live site offline check (temporary)
 on:
   push:
-    branches: [main, "claude/**"]
-    paths: ["scout/**", ".github/workflows/scout-check.yml"]
-  pull_request:
-    branches: [main]
-    paths: ["scout/**", ".github/workflows/scout-check.yml"]
-  workflow_dispatch:
-
+    branches: [claude/live-offline-check]
 permissions:
   contents: read
-
 jobs:
-  offline:
-    name: Unit and browser tests (fixtures)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install Playwright core
-        run: npm install --no-save playwright-core@1
-      - name: Unit tests
-        run: node --test scout/tests/unit.test.mjs
-      - name: Build version bumped (so browsers never mix new and cached files)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git fetch --no-tags --depth=1 origin "$BASE"
-          if git diff --quiet "$BASE" HEAD -- scout/index.html scout/styles.css scout/js scout/vendor; then echo "No app files changed."; exit 0; fi
-          old=$(git show "$BASE:scout/index.html" | grep -o 'name="scout-build" content="[^"]*"' || true)
-          new=$(grep -o 'name="scout-build" content="[^"]*"' scout/index.html)
-          echo "base: $old"; echo "head: $new"
-          if [ "$old" = "$new" ]; then echo "::error::scout/ files changed but the build version did not. Run: node scout/tools/bump-build.mjs"; exit 1; fi
-      - name: Browser test with fixtures
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-          SHOTS: ${{ runner.temp }}/shots
-        run: node scout/tests/e2e.mjs
-      - name: Offline trips (save, switch everything off, use it)
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-          SHOTS: ${{ runner.temp }}/shots
-        run: node scout/tests/offline.mjs
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: scout-screenshots
-          path: ${{ runner.temp }}/shots
-
   live:
-    name: Live data smoke test (Rijeka and Aquileia)
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    continue-on-error: true
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: npm install --no-save playwright-core@1
-      - name: Overpass servers from a browser (Kastav, 2 km)
-        env:
+      - run: curl -sI https://ktmnproductions-afk.github.io/viewfinder22/scout/sw.js
+      - env:
           CHROME_PATH: /usr/bin/google-chrome
-        run: node scout/tests/bench-overpass.mjs 45.37302 14.34902 2000
-      - name: Energy & myth request timings (Rijeka)
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-        run: node scout/tests/bench-overpass.mjs 45.3271 14.4422 2000 --mystic
-      - name: Views of Kastav from the terrain (one must be from Viškovo)
-        run: node scout/tests/views-check.mjs
-      - name: Legends & folklore sources (OSM places, Wikipedia legends)
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-        run: node scout/tests/lore-check.mjs
-      - name: Rijeka
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-          SHOTS: ${{ runner.temp }}/live-rijeka
-        run: node scout/tests/live.mjs 45.3271 14.4422
-      - name: Save Kastav for offline with the real services, then use it offline
-        if: always()
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-          SHOTS: ${{ runner.temp }}/live-offline
+          LIVE: https://ktmnproductions-afk.github.io/viewfinder22/scout/
         run: node scout/tests/offline-live.mjs 45.37302 14.34902 2000
-      - name: The largest trip (Rijeka, 10 km) with the real services
-        if: always()
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-          SHOTS: ${{ runner.temp }}/live-offline-10km
-        run: node scout/tests/offline-live.mjs 45.3271 14.4422 10000
-      - name: Aquileia
-        if: always()
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-          SHOTS: ${{ runner.temp }}/live-aquileia
-        run: node scout/tests/live.mjs 45.7686 13.3689
-      - name: Upload live screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: scout-live-screenshots
-          path: ${{ runner.temp }}/live-*

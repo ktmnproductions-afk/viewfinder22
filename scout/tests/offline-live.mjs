@@ -20,7 +20,7 @@ const site = http.createServer((req, res) => {
   res.end(readFileSync(f));
 });
 await new Promise(r => site.listen(0, '127.0.0.1', r));
-const BASE = `http://127.0.0.1:${site.address().port}/scout/`;
+const BASE = process.env.LIVE || `http://127.0.0.1:${site.address().port}/scout/`;
 
 let bad = 0;
 const check = (name, ok, detail = '') => { if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`); };
@@ -47,7 +47,7 @@ try {
     for (const [h, [n, s]] of Object.entries(sizes)) console.log(`  ${h}: ${n} files, ${(s / 1e6).toFixed(2)} MB`);
     const names = await page.$$eval('#shootList .item .title', e => e.map(x => x.textContent));
     await context.setOffline(true);
-    site.closeAllConnections(); await new Promise(r => site.close(r));
+    if (process.env.LIVE) (await import('node:child_process')).execSync('sudo iptables -I OUTPUT -d 185.199.108.0/22 -j REJECT'); site.closeAllConnections(); await new Promise(r => site.close(r));
     await page.goto('about:blank');
     await page.goto(BASE);
     await page.click('#introTripList .item');
