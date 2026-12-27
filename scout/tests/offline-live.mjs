@@ -70,6 +70,16 @@ try {
     check('camera spots for the top subject offline', (await page.$$eval('#vantageList .vantage', e => e.length)) > 0, (await page.textContent('#vantageList')).replace(/\s+/g, ' ').slice(0, 200));
     await page.waitForTimeout(1500);
     await page.screenshot({ path: `${shots}/offline-subject.png` });
+    // Photos: open subjects until one has pictures.
+    let pics = null;
+    for (let i = 0; i < 12 && !pics?.shown; i++) {
+      await page.click('#backBtn');
+      await page.click(`#shootList .item >> nth=${i}`);
+      await page.waitForSelector('#photos .photos, #photos .empty', { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(600);
+      pics = await page.$$eval('#photos img', l => ({ of: l.length, shown: l.filter(x => x.naturalWidth > 0).length }));
+    }
+    check('nearby photos offline', pics.shown > 0, JSON.stringify(pics));
   }
 } finally { await browser.close(); site.close(); }
 process.exit(bad ? 1 : 0);

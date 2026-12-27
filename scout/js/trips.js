@@ -21,6 +21,8 @@ import { destination } from './geo.js';
 import { TILE_CACHE, SHELL_CACHE, tripCacheName, packKey, listTrips, writeTrips, loadPack, forgetPack, recordInto, packWalk } from './offline.js';
 
 export const MAP_MARGIN = 4000;    // map beyond the search area: camera spots are often outside it
+// The most detailed tiles are most of the download (Kastav, 2 km: 42 MB in all), so they reach less far.
+const closeUpMargin = radius => radius <= 2000 ? 3000 : 1500;
 export const WALK_MAX = 5000;      // paths are kept this far from the pin, plus WALK_MARGIN
 export const WALK_MARGIN = 1000;
 export const MAX_TILES = 3000;
@@ -42,8 +44,8 @@ export function mapTiles(center, radius, { minzoom = 0, maxzoom = MAX_ZOOM } = {
   const out = [];
   for (let z = minzoom; z <= Math.min(maxzoom, MAX_ZOOM); z++) {
     // Zoomed out, keep about a screen around the pin so the map isn't an island.
-    const screen = 40075016 * Math.cos(center.lat * Math.PI / 180) / 2 ** z;
-    out.push(...tilesAround(center, Math.max(radius + MAP_MARGIN, Math.min(screen, 2e6)), z));
+    const half = 40075016 * Math.cos(center.lat * Math.PI / 180) / 2 ** z / 2;
+    out.push(...tilesAround(center, Math.max(radius + (z === MAX_ZOOM ? closeUpMargin(radius) : MAP_MARGIN), Math.min(half, 2e6)), z));
   }
   return out;
 }
@@ -96,12 +98,12 @@ async function get(url, { signal, timeout = 20000, reload = false } = {}) {
   }
 }
 
-/** Fetch and store one file. Returns { bytes, blob }. */
+/** Fetch and store one file. Returns { bytes, sent, blob }: size kept, and size sent (compressed) when the server says. */
 async function keep(cache, url, key, opts) {
   const res = await get(url, opts);
   const blob = await res.blob();
   await cache.put(key, new Response(blob, { headers: { 'Content-Type': res.headers.get('Content-Type') || blob.type || 'application/octet-stream' } }));
-  return { bytes: blob.size, blob };
+  return { bytes: blob.size, sent: +res.headers.get('Content-Length') || blob.size, blob };
 }
 
 // ---------- The app itself ----------
@@ -224,7 +226,7 @@ export async function saveTrip({ pin, radius, name, energy = false, signal, onPr
       } else {
         try {
           const got = await keep(tiles, job.url, key, own);
-          mapBytes += got.bytes; bytes += got.bytes; tileKeys.add(key);
+          mapBytes += got.sent; bytes += got.bytes; tileKeys.add(key);
         } catch (err) {
           if (ctrl.signal.aborted || err.name === 'QuotaExceededError') throw err;
           // Some letter ranges don't exist for a font, and open sea can have no tile.
@@ -246,7 +248,9 @@ export async function saveTrip({ pin, radius, name, energy = false, signal, onPr
       const url = TILE_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y);
       try {
         const kept = await tiles.match(url);
-        bytes += kept ? (await kept.blob()).size : (await keep(tiles, url, url, own)).bytes;
+        // Not "bytes += await …": that reads the total before waiting, and loses what others add.
+        const size = kept ? (await kept.blob()).size : (await keep(tiles, url, url, own)).bytes;
+        bytes += size;
         tileKeys.add(url);
       } catch (err) { if (ctrl.signal.aborted) throw err; failed++; }
       step('terrain', ++n / list.length);
@@ -295,7 +299,7 @@ export async function saveTrip({ pin, radius, name, energy = false, signal, onPr
     const items = [...toSubjects(parts.subjects, pin), ...toLayerItems(parts.layers, pin)]
       .filter((s, i, a) => a.findIndex(x => x.id === s.id) === i)
       .sort((a, b) => b.score - a.score).slice(0, DETAILS);
-    let n = 0, failed = 0;
+    let n = 0, failed = 0, wanted = 0, lost = 0;
     await pool(items, async s => {
       const pictures = [];
       const tries = [
@@ -307,11 +311,12 @@ export async function saveTrip({ pin, radius, name, energy = false, signal, onPr
       ctrl.signal.throwIfAborted();
       failed += got.some(r => r.status === 'rejected') ? 1 : 0;
       for (const url of pictures) {
-        try { bytes += (await keep(cache, url, url, own)).bytes; } catch { ctrl.signal.throwIfAborted(); /* one photo fewer */ }
+        wanted++;
+        try { const { bytes: size } = await keep(cache, url, url, own); bytes += size; } catch { ctrl.signal.throwIfAborted(); lost++; }
       }
       step('details', ++n / items.length, 'Saving history, legends and photos');
     }, { ...own, width: 2 });
-    if (failed > items.length / 3) missing.push('history and photos');
+    if (failed > items.length / 3 || lost > wanted / 3) missing.push('history and photos');
   };
 
   try {

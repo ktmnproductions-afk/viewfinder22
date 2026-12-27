@@ -82,7 +82,8 @@ self.addEventListener('fetch', event => {
   }
 
   // Saved photos: only looked up when the network can't deliver them.
-  if (url.host === 'upload.wikimedia.org') {
+  // Wikimedia serves them from more than one address (upload., thumb.).
+  if (request.destination === 'image' && url.host.endsWith('.wikimedia.org')) {
     event.respondWith(networkFirst(fetch(request), async () => {
       for (const name of await caches.keys()) {
         if (!name.startsWith('photo-scout-trip-')) continue;

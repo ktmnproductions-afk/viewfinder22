@@ -134,7 +134,7 @@ export async function routeAll(context) {
       return json(route, { query: { geosearch: g } });
     }
     if (url.includes('commons.wikimedia.org')) {
-      return json(route, { query: { pages: { 1: { title: 'File:Trsat.jpg', coordinates: [{ lat: 45.33, lon: 14.45 }], imageinfo: [{ thumburl: 'https://upload.wikimedia.org/x.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Trsat.jpg', extmetadata: { Artist: { value: 'Someone' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] } } } });
+      return json(route, { query: { pages: { 1: { title: 'File:Trsat.jpg', coordinates: [{ lat: 45.33, lon: 14.45 }], imageinfo: [{ thumburl: 'https://thumb.wikimedia.org/x.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Trsat.jpg', extmetadata: { Artist: { value: 'Someone' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] } } } });
     }
     if (url.includes('elevation-tiles-prod/terrarium')) { stats.terrain++; return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: TERRAIN }); }
     if (/\.(png|jpe?g|webp)(\?|$)/.test(url) || url.includes('arcgisonline')) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
