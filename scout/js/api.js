@@ -284,6 +284,32 @@ export async function forecast(p, isoDate, { signal } = {}) {
   }
 }
 
+const LIGHT_VARS = 'cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation,precipitation_probability,'
+  + 'wind_speed_10m,wind_gusts_10m,wind_speed_850hPa,relative_humidity_2m,temperature_2m,dew_point_2m,visibility';
+const lightCache = new Map();
+
+/**
+ * Hourly cloud by layer, rain, wind and humidity for several points in one
+ * request (times are Unix seconds). Resolves with one forecast per point, or
+ * null when there is none for these dates. Kept for 20 minutes.
+ */
+export async function lightForecast(points, from, to, { signal } = {}) {
+  const day = d => d.toISOString().slice(0, 10);
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${points.map(p => p.lat.toFixed(3)).join(',')}&longitude=${points.map(p => p.lng.toFixed(3)).join(',')}`
+    + `&hourly=${LIGHT_VARS}&timeformat=unixtime&timezone=GMT&start_date=${day(from)}&end_date=${day(to)}`;
+  const hit = lightCache.get(url);
+  if (hit && Date.now() - hit.t < 20 * 60000) return hit.d;
+  try {
+    const data = await fetchJSON(url, { signal, timeout: 12000 });
+    const list = Array.isArray(data) ? data : [data];
+    if (list.length !== points.length || !list[0].hourly?.time) return null;
+    lightCache.set(url, { t: Date.now(), d: list });
+    return list;
+  } catch {
+    return null;
+  }
+}
+
 /** Wikipedia summary from an OSM wikipedia tag ("en:Title") or a Wikidata id. */
 export async function wikiSummary(tags, { signal, lang = 'en' } = {}) {
   let site = null, title = null;

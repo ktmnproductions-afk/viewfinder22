@@ -8,6 +8,7 @@ A browser app for planning photographs anywhere in the world. Drop a pin, and it
 - **Views of here:** where the place you pinned can really be seen from. The app loads the terrain all around (30 m elevation tiles), sweeps sightlines out from the pin across valleys and ridges, keeps the spots on a path or street with a clear view at a good focal length, and names the village each one is in (for Kastav: from Viškovo across the valley). Each says whether the whole place or only part of it is in view.
 - **Photo layers**, each with its own icon: long exposure, reflections, leading lines, rooftops and towers to climb, and hidden gems (photogenic places with almost no photos on Wikimedia Commons).
 - **Light:** golden and blue hour for any date, sunrise and sunset directions on the map, cloud and wind forecast, tripod advice.
+- **Shoot today:** the spots around the pin ranked for the light and weather of the next sunrise, day, sunset and blue hour. Each gets the photo that suits it best (coloured sky, golden light, city lights, long exposure, reflection, mist, wet streets), where to stand, when to be there, an ND hint and the reason for its score.
 - **Photo ideas** with composition and R50 settings, plus an ND filter exposure calculator.
 - **Energy & myth** (loads only when you ask): holy wells, standing stones, burial mounds, shrines, sacred trees, folklore place names (Perun, fairies, witches), odd places and claimed energy places from OpenStreetMap and Wikidata, each with its own icon and labelled traditional, claimed or computed. Lines: ley-style alignments worked out from the area's old sites (with a chance baseline from random points), candidate Damanhur synchronic lines (great circles from the Hall of Spheres through the most sacred sites near you), and famous claimed lines such as Saint Michael's line. On top come **legends and witch lore**: hand-written local stories with sources (Kastav's 1716 witch trial at Žudika, Lokvina, Crekvina, Šparožna jama, Rijeka's Stara vrata, the Trsat stairs, St Vitus, Trsat, Opatija's 1881 vampire and more) and legends found in Wikipedia articles of the area.
 - **Legends & folklore on every place card**: the hand-written local story, the legend sentences of the place's own Wikipedia articles (English plus the local languages) and of articles about spots right next to it, and your own notes, kept on this device.
@@ -34,6 +35,7 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 | `js/terrain.js` | Terrarium elevation tiles (AWS Open Data) decoded in the browser, viewshed sweep from the target, sightlines |
 | `js/optics.js` | R50 sensor maths: focal length for a subject size and distance, field of view |
 | `js/sun.js` | Sun position and golden/blue hour (SunCalc algorithm) |
+| `js/today.js` | Shoot today: shooting windows, cloud layers here and toward the sun, weather fit per kind of photo, hills that hide a low sun, ranking |
 | `js/longexposure.js` | ND exposure maths, long-exposure scenes, wind advice |
 | `js/ideas.js` | Photo ideas per subject type, lens and light |
 | `js/lore.js` | Legends & folklore: hand-written local stories with sources, Wikipedia legend search (nearcoord) and sentence picking, your own notes |
@@ -46,6 +48,8 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 - Sightlines use a 90 m terrain model for close subjects and 30 m tiles for towns and peaks: hills block views, buildings and trees don't. Check the spot on the satellite map.
 - Parking comes from OpenStreetMap. A mapped car park doesn't guarantee space, legal access or the current price.
 - Subject sizes are typical values unless OpenStreetMap has a mapped height.
+
+- Shoot today scores are rules of thumb applied to a forecast, not calibrated against real sunsets. Without a forecast for the date, spots are ranked by light alone.
 
 ## Tests
 

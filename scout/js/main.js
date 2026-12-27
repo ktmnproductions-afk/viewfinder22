@@ -1,5 +1,5 @@
 // Photo Scout: user interface and map.
-import { searchPlaces, reverseGeocode, forecast, wikiSummary, commonsNearby } from './api.js';
+import { searchPlaces, reverseGeocode, forecast, lightForecast, wikiSummary, commonsNearby } from './api.js';
 import { KIND_LABEL, FEE_LABEL } from './places.js';
 import { scanArea, farParking, needsFarParking } from './scan.js';
 import { findVantages, fovWedge } from './vantage.js';
@@ -16,6 +16,8 @@ import { distance, bearing } from './geo.js';
 import { loadMystic, mysticRadius, MYSTIC_KINDS, MYSTIC_LINE_TYPES, CLAIM_LABEL } from './mystic.js';
 import { verdict } from './linescience.js';
 import { storiesFor, addMine, removeMine } from './lore.js';
+import { planToday, spotsFrom, forecastPoints, bandOf } from './today.js';
+import { loadDEM } from './terrain.js';
 import { loadSaved, addSaved, removeSaved, toGPX, download, readHash, writeHash, mapsLink } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -56,6 +58,7 @@ const state = {
   mapMovedByUser: false,
   saved: loadSaved(),
   markers: { pin: null, subjects: [], parking: [], cameras: [], mystic: [] },
+  today: null,           // the "Shoot today" plan: forecast, terrain and ranked windows
   mystic: null,          // the Energy & myth layer for the current pin, once asked for
   mysticOn: false,       // asked for once: keep loading it for later pins
   mysticFilter: 'all',
@@ -230,6 +233,7 @@ function show(view) {
   $('scroll').scrollTop = 0;
   if (view !== 'subject') clearMarkers('cameras');
   if (view === 'place') renderTownVantageMarkers();
+  markTodaySpots();
   drawVantageOverlays();
 }
 
@@ -303,6 +307,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
   state.markers.pin = new maplibregl.Marker({ element: pinEl, anchor: 'bottom' }).setLngLat([p.lng, p.lat]).addTo(map);
   clearMarkers('subjects'); clearMarkers('parking'); clearMarkers('cameras');
   resetMystic();
+  resetToday();
 
   const radius = +$('radius').value;
   if (zoom) map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), radius <= 1000 ? 15 : radius <= 2000 ? 14 : radius <= 5000 ? 12.5 : 11.5), duration: 600 });
@@ -331,6 +336,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     state.hourly = f;
     state.tz = f.timezone || null;
     renderLight();
+    renderToday();
   });
 
   let extraItems = null;
@@ -362,9 +368,11 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     renderSubjects();
     state.parking = parking;
     renderParking();
+    state.today.ready = true;
+    loadToday(signal);
     Promise.resolve(runTownViews(signal)).finally(() => { if (state.mysticOn && !signal.aborted) runMystic(); });
     photoDensity(state.pin, radius, { signal }).then(photos => {
-      if (!signal.aborted && markHiddenGems(state.subjects, photos)) renderSubjects();
+      if (!signal.aborted && markHiddenGems(state.subjects, photos)) { renderSubjects(); renderToday(); }
     }).catch(() => {});
     if (needsFarParking(parking)) {
       farParking(state.pin, { signal }).then(list => {
@@ -381,6 +389,9 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     $('shootList').innerHTML = `<div class="error">${friendlyError(err)} ${retry}</div>`;
     $('parkList').innerHTML = `<div class="error">${friendlyError(err)} ${retry}</div>`;
     document.querySelectorAll('#shootList [data-retry], #parkList [data-retry]').forEach(b => { b.onclick = () => setPin(state.pin, { name, zoom: false }); });
+    $('todayCount').textContent = '!';
+    $('todayBody').innerHTML = `<div class="error">${friendlyError(err)} ${retry}</div>`;
+    $('todayBody').querySelector('[data-retry]').onclick = () => setPin(state.pin, { name, zoom: false });
     $('viewsCount').textContent = '!';
     $('townViews').innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
     $('townViews').querySelector('[data-retry]').onclick = () => runTownViews(signal);
@@ -422,6 +433,7 @@ function renderSubjects() {
     el.dataset.id = s.id;
     state.markers.subjects.push(marker(el, s, () => openSubject(s)));
   }
+  markTodaySpots();
 }
 
 /** Once per pin, zoom out just enough that every pin on the list is on screen. */
@@ -687,7 +699,7 @@ async function runVantages(target, mode, container, signal) {
     const res = await findVantages(target, { mode, date: placeNoon(), signal });
     if (signal.aborted) return;
     if (mode === 'subject') state.vantages = res.vantages;
-    else { state.townVantages = res.vantages; $('viewsCount').textContent = res.vantages.length; }
+    else { state.townVantages = res.vantages; $('viewsCount').textContent = res.vantages.length; renderToday(); }
     renderVantages(res, target, mode, container);
   } catch (err) {
     if (signal.aborted) return;
@@ -807,7 +819,7 @@ $('sharePlace').addEventListener('click', async () => {
 });
 
 // ---------- Tabs, filters, search ----------
-const tabs = ['shoot', 'park', 'views', 'mystic'];
+const tabs = ['shoot', 'today', 'park', 'views', 'mystic'];
 function selectTab(name) {
   for (const t of tabs) {
     const on = t === name;
@@ -815,6 +827,8 @@ function selectTab(name) {
     $(`tab-${t}`).tabIndex = on ? 0 : -1;
     $(`panel-${t}`).hidden = !on;
   }
+  if (name === 'today') renderToday();
+  markTodaySpots();
   drawVantageOverlays();
 }
 tabs.forEach((t, i) => {
@@ -881,21 +895,35 @@ $('searchForm').addEventListener('submit', async e => {
   }
 });
 
-$('locateBtn').addEventListener('click', () => {
+function locate({ today = false } = {}) {
   if (!navigator.geolocation) { toast('Location is not available in this browser.'); return; }
   navigator.geolocation.getCurrentPosition(
-    pos => setPin({ lat: pos.coords.latitude, lng: pos.coords.longitude }, { name: 'Your location' }),
+    pos => {
+      setPin({ lat: pos.coords.latitude, lng: pos.coords.longitude }, { name: 'Your location' });
+      if (today) selectTab('today');
+    },
     () => toast('Could not get your location. Allow location access, or click the map.'),
     { enableHighAccuracy: true, timeout: 10000 },
   );
+}
+$('locateBtn').addEventListener('click', () => locate());
+$('todayNearMe').addEventListener('click', () => {
+  // A trip for tonight can start a little further away than a walk around a pin.
+  $('radius').value = '5000';
+  locate({ today: true });
 });
 
 $('radius').addEventListener('change', () => { if (state.pin) setPin(state.pin, { name: $('placeName').textContent, zoom: true }); });
 $('date').addEventListener('change', () => {
   if (!state.pin) return;
   writeHash({ ...state.pin, radius: +$('radius').value, date: $('date').value });
-  forecast(state.pin, $('date').value).then(f => { if (f) { state.hourly = f; state.tz = f.timezone || state.tz; } renderLight(); });
+  forecast(state.pin, $('date').value).then(f => { if (f) { state.hourly = f; state.tz = f.timezone || state.tz; } renderLight(); renderToday(); });
   renderLight();
+  if (state.today) {
+    Object.assign(state.today, { wx: undefined, chosen: null });
+    if (state.today.ready) loadToday(state.ctrl.signal);
+    renderToday();
+  }
 });
 
 // Only moves the user makes (drag, wheel, pinch) carry an originalEvent.
@@ -916,6 +944,163 @@ $('legend').innerHTML = [
   ['Getting there', [legendItem('free', 'parking', 'Free parking'), legendItem('unknown', 'parking', 'Check on site'), legendItem('camera', 'camera', 'Camera position')]],
   ['Energy & myth (on request)', [...Object.entries(MYSTIC_KINDS).map(([id, k]) => legendItem(id, id, k.label)), ...Object.entries(MYSTIC_LINE_TYPES).map(([id, k]) => legendItem(`line-${id}`, id, k.label))]],
 ].map(([title, items]) => `<div class="legend-group"><span class="legend-title">${esc(title)}</span><div class="legend-items">${items.join('')}</div></div>`).join('');
+// ---------- Shoot today ----------
+// Ranked again whenever something new arrives: the forecast, the terrain, the
+// views onto the place, hidden gems. `today.wx` is undefined while loading and
+// null when there is no forecast.
+function resetToday() {
+  state.today = { ready: false, wx: undefined, points: [], dem: null, chosen: null, plan: null, run: 0 };
+  $('todayCount').textContent = '…';
+  $('todayTeaser').hidden = true;
+  $('todayTitle').textContent = todayTitle();
+  $('todayBody').innerHTML = '<div class="loading">Matching the spots here with the light and weather…</div>';
+}
+
+const isTodayPicked = () => Math.abs(Date.now() - placeNoon()) < 12 * 3600000;
+function todayTitle() {
+  if (isTodayPicked()) return 'Shoot today';
+  return `Shoot on ${new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date($('date').value))}`;
+}
+
+function loadToday(signal) {
+  const t = state.today, run = ++t.run, pin = state.pin, noon = placeNoon();
+  const stale = () => signal.aborted || t !== state.today || run !== t.run;
+  const points = forecastPoints(noon, pin);
+  lightForecast(points, new Date(+noon - 24 * 3600000), new Date(+noon + 48 * 3600000), { signal }).then(async wx => {
+    // Near the end of the forecast the extra days do not exist: ask for the day itself.
+    if (!wx && !stale()) wx = await lightForecast(points, new Date(+noon - 12 * 3600000), new Date(+noon + 12 * 3600000), { signal });
+    if (stale()) return;
+    t.points = points;
+    t.wx = wx;
+    renderToday();
+  });
+  if (!t.dem) {
+    // Coarse terrain (about 110 m) out to the hills that can hide a low sun.
+    loadDEM(pin, 27000, { signal, z: 10 }).then(dem => {
+      if (signal.aborted || t !== state.today) return;
+      t.dem = dem;
+      renderToday();
+    }).catch(() => { /* without terrain, hills are not taken into account */ });
+  }
+}
+
+const TODAY_DAY = { tomorrow: ' tomorrow', today: '', date: '' };
+const winTime = w => w.id === 'day' ? `${fmtTime(w.start)}–${fmtTime(w.end)}` : fmtTime(w.key);
+const TODAY_NOTE = {
+  sunGone: n => `Hills hide the sun here from about ${fmtTime(n.time)}`,
+  sunLate: n => `The sun clears the hills here at about ${fmtTime(n.time)}`,
+  noSun: () => 'Hills keep the low sun off this spot',
+  rain: n => `${n.value}% chance of rain`,
+  gust: n => `Gusts to ${n.value} km/h: weigh the tripod down`,
+};
+
+function renderToday() {
+  const t = state.today;
+  if (!t?.ready || !state.pin) return;
+  $('todayTitle').textContent = todayTitle();
+  if (t.wx === undefined) {
+    $('todayCount').textContent = '…';
+    $('todayTeaser').hidden = true;
+    $('todayBody').innerHTML = '<div class="loading">Reading the cloud, wind and rain forecast…</div>';
+    return;
+  }
+  const spots = spotsFrom(state.subjects, state.townVantages, state.pin, $('placeName').textContent);
+  const plan = t.plan = planToday({ spots, pin: state.pin, noon: placeNoon(), points: t.points, wx: t.wx, dem: t.dem, radius: +$('radius').value });
+  const { windows } = plan;
+  if (!windows.length || !spots.length) {
+    $('todayCount').textContent = '0';
+    $('todayTeaser').hidden = true;
+    $('todayBody').innerHTML = `<div class="empty">${windows.length ? 'No mapped spots to rank here. Try a bigger area.' : 'The sun does not rise or set here on this date, so there are no light windows to rank.'}</div>`;
+    return markTodaySpots();
+  }
+  const keyOf = w => `${w.win.id}/${w.win.day}`;
+  const pick = windows.find(w => keyOf(w) === t.chosen) || windows[plan.best];
+  const focused = document.activeElement?.dataset?.win;
+  const best = windows[plan.best];
+  $('todayCount').textContent = pick.list.length;
+
+  const top = best.list[0];
+  if (top) $('todayTeaser').innerHTML = `
+    <span class="badge today" aria-hidden="true">${icon('today', 18)}</span>
+    <span class="body"><span class="title">Best light: ${esc(best.win.label.toLowerCase())}${TODAY_DAY[best.win.day]}, ${winTime(best.win)}</span><span class="meta">${esc(top.title)} · ${esc(top.spot.name)}</span></span>
+    ${todayScore(best.score)}`;
+
+  $('todayBody').innerHTML = `
+    <div class="today-windows" role="group" aria-label="Time of day">${windows.map(w => `
+      <button class="today-win" type="button" aria-pressed="${w === pick}" data-win="${keyOf(w)}">
+        <span><span>${esc(w.win.label)}${TODAY_DAY[w.win.day]}</span><b>${winTime(w.win)}</b></span>
+        ${w.score == null ? '' : todayScore(w.score)}
+      </button>`).join('')}</div>
+    ${todaySky(pick)}
+    <div class="list">${pick.list.map(todayItem).join('') || '<div class="empty">Nothing here suits this time of day. Try another one.</div>'}</div>`;
+  $('todayBody').querySelectorAll('[data-win]').forEach(b => {
+    b.addEventListener('click', () => { t.chosen = b.dataset.win; renderToday(); });
+    if (b.dataset.win === focused) b.focus({ preventScroll: true });
+  });
+  $('todayBody').querySelectorAll('[data-spot]').forEach(b => b.addEventListener('click', () => {
+    const { spot } = pick.list[+b.dataset.spot];
+    if (spot.type === 'subject') return openSubject(spot.ref);
+    selectTab('views');
+    focusVantage(spot.index, state.townVantages, state.pin);
+  }));
+  t.top = new Set(pick.list.map(r => r.spot.id));
+  markTodaySpots();
+}
+
+const todayScore = s => `<span class="score"><b>${s}</b>${bandOf(s)}</span>`;
+
+function todaySky(w) {
+  const v = w.v;
+  if (!v) return '<div class="callout today-sky"><p>There is no forecast for this time, so the spots are ranked by the light alone.</p></div>';
+  const n = x => Number.isFinite(x) ? Math.round(x) : '?';
+  const lowSun = w.win.id === 'sunrise' || w.win.id === 'sunset';
+  const colour = lowSun && w.colour != null ? Math.round(w.colour * 100) : null;
+  const toward = w.blocked == null ? null : w.blocked < 0.25 ? ['ok', 'Clear'] : w.blocked < 0.55 ? ['warn', 'Some cloud in the way'] : ['bad', 'Blocked by cloud'];
+  const wind = windAdvice(v.wind);
+  return `<div class="callout today-sky">
+    <p><b>${colour != null ? `Sky colour: ${bandOf(colour).toLowerCase()} (${colour} of 100)` : w.win.id === 'day' ? `Best hour: around ${fmtTime(w.when)}` : 'Weather at blue hour'}</b></p>
+    <dl class="facts">
+      <dt>Cloud</dt><dd>high ${n(v.high)}%, mid ${n(v.mid)}%, low ${n(v.low)}%</dd>
+      ${toward && lowSun ? `<dt>Toward the sun</dt><dd class="${toward[0]}">${toward[1]}</dd>` : ''}
+      <dt>Rain</dt><dd>${n(v.rainProb)}% chance</dd>
+      <dt>Wind</dt><dd class="${wind && wind.level !== 'ok' ? wind.level : ''}">${n(v.wind)} km/h, gusts ${n(v.gust)}</dd>
+    </dl>
+    <details class="more"><summary>How the scores work</summary><ul>
+      <li>High and mid cloud over 30–70% of the sky catches the most colour. Low cloud blocks it, both here and up to 220 km toward the sun.</li>
+      <li>Each spot gets the photo that suits it and the weather best. The score combines that match, the light direction${state.today.dem ? ', hills that hide the low sun' : ''} and how photogenic the spot is.</li>
+      <li>It is an estimate from the forecast, so check again shortly before you leave. Trees and buildings are not included.</li>
+    </ul></details>
+  </div>`;
+}
+
+function todayItem(r, i) {
+  const { spot } = r;
+  const meta = [r.arrive < Date.now() && r.at > Date.now() - 1800000 ? 'Go now' : `Be there by ${fmtTime(r.arrive)}`, `${formatDistance(spot.distance)} ${compass(spot.bearing)} of the pin`, r.stand, spot.focal ? `${spot.focal} mm` : '', r.nd].filter(Boolean).join(' · ');
+  const why = r.why.join(', ');
+  return `
+    <button class="item" type="button" data-spot="${i}">
+      <span class="badge ${spot.category}" aria-hidden="true">${icon(spot.category, 18)}</span>
+      <span class="body">
+        <span class="title">${esc(spot.name)}</span>
+        <span class="today-shot">${icon(r.icon, 13)} ${esc(r.title)}</span>
+        <span class="meta">${esc(meta)}</span>
+        ${why ? `<span class="notes">${esc(why[0].toUpperCase() + why.slice(1))}.</span>` : ''}
+        ${r.notes.map(n => `<span class="notes warn">${esc(TODAY_NOTE[n.type](n))}.</span>`).join('')}
+        ${i < 3 && r.how ? `<span class="notes">${esc(r.how)}</span>` : ''}
+      </span>
+      ${todayScore(r.score)}
+    </button>`;
+}
+
+/** While the Today tab is open, the listed spots stand out on the map. */
+function markTodaySpots() {
+  const open = state.view === 'place' && $('tab-today').getAttribute('aria-selected') === 'true' && !!state.today?.top?.size;
+  document.body.classList.toggle('today-open', open);
+  for (const m of state.markers.subjects) m.getElement().classList.toggle('top', open && state.today.top.has(m.getElement().dataset.id));
+  if (state.today?.plan) $('todayTeaser').hidden = !state.today.plan.windows.some(w => w.list.length) || $('tab-today').getAttribute('aria-selected') === 'true';
+}
+$('todayTeaser').addEventListener('click', () => $('tab-today').click());
+
 // ---------- Energy & myth (loads only on request) ----------
 const LINE_COLOR = { ley: '#e58cff', synchronic: '#5fe0d0', famous: '#ffd76e', fault: '#e0533a' };
 const claimTag = c => `<span class="claim ${c}">${esc(CLAIM_LABEL[c] || c)}</span>`;

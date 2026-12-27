@@ -374,3 +374,25 @@ ul.sites { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
 .story-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mystic-stories h3 { display: flex; align-items: center; gap: 6px; }
 .add-story textarea { width: 100%; box-sizing: border-box; margin: 6px 0; font: inherit; background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+
+/* Shoot today: time-of-day cards, the reasons, and the ranked spots. */
+.badge.today { background: var(--accent-soft); color: var(--lime2); }
+.today-teaser { align-items: center; margin: calc(-1 * var(--space-2)) 0 var(--space-5); }
+.today-windows { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-bottom: var(--space-3); }
+.today-win { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); text-align: left; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-sm); }
+.today-win:hover { background: var(--card); border-color: var(--line-strong); }
+.today-win[aria-pressed=true] { border-color: var(--lime); box-shadow: 0 0 0 3px var(--accent-soft); }
+.today-win span { display: block; font-size: 11px; color: var(--muted); }
+.today-win b { display: block; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+.today-win .score { font-size: 10px; }
+.today-win .score b { display: grid; color: var(--lime2); }
+.today-sky { margin-bottom: var(--space-3); }
+.today-sky p { margin: 0; }
+.today-sky .facts { margin-bottom: 0; }
+.item .today-shot { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--lime2); font-weight: 500; }
+.item .today-shot .ic { flex: none; }
+.today-sky details.more { margin-top: var(--space-1); }
+.today-sky details.more ul { margin: var(--space-2) 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
+.item .notes.warn { color: var(--warn); }
+body.today-open .mk.subject:not(.top), body.today-open .mk.parking { filter: opacity(.35); }
+body.today-open .mk.top { outline: 3px solid var(--lime); outline-offset: 1px; }
