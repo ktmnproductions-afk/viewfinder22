@@ -301,6 +301,57 @@ try {
   check('camera pins back on the map', (await page.$$eval('.mk.camera', e => e.length)) >= 3);
   await page.screenshot({ path: `${shots}/4-views-of-here.png` });
 
+  // Shot planner: dates and preview without a button press.
+  await page.waitForFunction(() => +document.querySelector('#planCount').textContent > 0, null, { timeout: 20000 });
+  await page.click('#tab-plan');
+  await page.waitForSelector('#planList .lineup');
+  const plan = () => page.evaluate(() => { const p = window.photoScout.planner.plan; return { t: p.t, cam: p.shot.cam, index: p.index, n: p.lineups.length, focal: p.focal }; });
+  const nLine = (await plan()).n;
+  check('planner: dates that line up are ready', nLine > 0 && (await page.textContent('#planCount')) === String(nLine), `${nLine} dates`);
+  check('planner: sun, moon and Milky Way rows, preview and one draggable camera', (await page.$$eval('.sky-row', e => e.length)) === 3 && (await page.isVisible('#planFrame svg')) && (await page.$$eval('.mk.plan-cam.current', e => e.length)) === 1);
+  const day0 = await page.inputValue('#date');
+  await page.click('#planList .lineup:last-child'); // the first one can be today
+  await page.waitForTimeout(700);
+  const picked = await page.evaluate(() => { const p = window.photoScout.planner.plan; return p.chosen && +p.chosen.time === p.t; });
+  const [day1, clock1, title1] = [await page.inputValue('#date'), await page.textContent('#planClock'), await page.textContent('#planList .lineup[aria-pressed=true] .title')];
+  check('planner: picking a date sets the day and time', picked && day1 !== day0 && title1.includes(clock1), `${day0} to ${day1}, ${clock1}, ${title1}`);
+  check('planner: lines on the map', await page.evaluate(() => window.photoScout.map.getSource('plan-lines').serialize().data.features.length >= 2));
+  await page.screenshot({ path: `${shots}/8-planner.png` });
+  await page.$eval('#planTimeline', el => el.scrollIntoView({ block: 'center' }));
+  const tl = await page.$eval('#planTimeline', el => el.getBoundingClientRect().toJSON());
+  await page.mouse.move(tl.left + 20, tl.top + 30);
+  await page.mouse.down();
+  await page.mouse.move(tl.left + tl.width / 2, tl.top + 30, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  check('planner: dragging the time line to the middle gives noon', /^1[12]:/.test(await page.textContent('#planClock')), await page.textContent('#planClock'));
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(100);
+  check('planner: arrow keys move the time', /^12:0[01]$/.test(await page.textContent('#planClock')), await page.textContent('#planClock'));
+  const cam0 = (await plan()).cam;
+  const pin = await page.$eval('.mk.plan-cam.current', el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.mouse.move(pin.x, pin.y);
+  await page.mouse.down();
+  await page.mouse.move(pin.x + 60, pin.y + 40, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(() => window.photoScout.planner.plan.custom, null, { timeout: 10000 });
+  const cam1 = (await plan()).cam;
+  check('planner: dragging the camera plans from the new spot', cam1.lng > cam0.lng && cam1.lat < cam0.lat && (await page.$eval('#planSpot', e => e.selectedOptions[0].textContent)) === 'Your own spot');
+  const [ics] = await Promise.all([page.waitForEvent('download'), page.click('#planCal')]);
+  check('planner: calendar file', ics.suggestedFilename() === 'photo-scout-plan.ics');
+  await page.evaluate(d => { const i = document.querySelector('#date'); i.value = d; i.dispatchEvent(new Event('change')); }, day0);
+  await page.click('#tab-shoot');
+  check('planner: its lines and camera leave the map with the tab', (await page.$$eval('.mk.plan-cam, .mk.sky', e => e.length)) === 0 && await page.evaluate(() => window.photoScout.map.getSource('plan-lines').serialize().data.features.length === 0));
+  await page.click('#shootList [data-subject="way/101"]');
+  await page.click('#findSpots');
+  await page.waitForSelector('#vantageList [data-plan-v="1"]');
+  await page.click('#vantageList [data-plan-v="1"]');
+  await page.waitForSelector('#planList .lineup, #planList .empty', { timeout: 20000 });
+  check('planner: opens for one subject from a camera card', (await page.$eval('#planSubject', e => e.selectedOptions[0].textContent)) === 'Trsat Castle' && (await plan()).index === 1);
+  await page.click('#planBack');
+  check('planner: back to the subject and its camera spots', await page.isVisible('#vantageList .vantage') && (await page.$$eval('.mk.camera', e => e.length)) >= 3);
+  await page.click('#backBtn');
+
   // Energy & myth: nothing loads until asked, then one request finds places and lines.
   check('energy & myth does not load on its own', stats.mystic === 0 && stats.sparql === 0 && stats.wpArea === 0 && (await page.$$eval('.mk.mystic', e => e.length)) === 0, `${stats.mystic} requests`);
   await page.click('#tab-mystic');
@@ -380,6 +431,16 @@ try {
   await m.screenshot({ path: `${shots}/9-today-phone.png` });
   const searchBox = await m.$eval('#search', el => el.getBoundingClientRect().toJSON());
   check('phone: search floats at the top of the map', searchBox.top < 80, JSON.stringify(searchBox));
+  await m.waitForFunction(() => +document.querySelector('#planCount').textContent > 0, null, { timeout: 20000 });
+  await m.click('#sheetHandle'); // back to the normal sheet height
+  await m.click('#sheetHandle');
+  await m.click('#tab-plan');
+  await m.waitForSelector('#planList .lineup');
+  await m.$eval('#planList .lineup', el => el.click());
+  await m.waitForTimeout(1200);
+  const inView = await m.$$eval('#planTimeline, #planFrame', els => els.map(e => e.getBoundingClientRect().top));
+  check('phone: time line and preview are on screen together', inView.every(t => t > 300 && t < 700), inView.map(Math.round).join(', '));
+  await m.screenshot({ path: `${shots}/9-phone-planner.png` });
   await m.goto(`${BASE}/scout/`);
   await m.waitForSelector('#introView .feature');
   await m.click('#sheetHandle');
