@@ -83,8 +83,19 @@ const forecastHours = () => {
   return { utc_offset_seconds: 3600, timezone: 'Europe/Zagreb', hourly: { time, cloud_cover: cloud, precipitation_probability: rain, wind_speed_10m: wind } };
 };
 
+// The layered forecast for "Shoot today": a colourful sky, calm and dry, at every point asked for.
+const lightReply = url => {
+  const q = new URL(url).searchParams;
+  const start = Date.parse(q.get('start_date')) / 1000, end = Date.parse(q.get('end_date')) / 1000 + 86400;
+  const time = [];
+  for (let t = start; t < end; t += 3600) time.push(t);
+  const vals = { cloud_cover: 45, cloud_cover_low: 5, cloud_cover_mid: 15, cloud_cover_high: 35, precipitation: 0, precipitation_probability: 0, wind_speed_10m: 6, wind_gusts_10m: 12, wind_speed_850hPa: 25, relative_humidity_2m: 60, temperature_2m: 10, dew_point_2m: 3, visibility: 24000 };
+  const one = { hourly: { time, ...Object.fromEntries(q.get('hourly').split(',').map(k => [k, time.map(() => vals[k])])) } };
+  return q.get('latitude').split(',').map(() => one);
+};
+
 const TERRAIN = flatTerrarium(10);
-const stats = { terrain: 0, overpass: 0, area: 0, mystic: 0, sparql: 0, wpArea: 0, wpText: 0 };
+const stats = { terrain: 0, overpass: 0, area: 0, mystic: 0, sparql: 0, light: 0, wpArea: 0, wpText: 0 };
 async function routeAll(context) {
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, async route => {
     const url = route.request().url();
@@ -111,6 +122,7 @@ async function routeAll(context) {
       const n = new URL(url).searchParams.get('latitude').split(',').length;
       return json(route, { elevation: Array.from({ length: n }, () => 10) });
     }
+    if (url.includes('cloud_cover_low')) { stats.light++; return json(route, lightReply(url)); }
     if (url.includes('open-meteo.com/v1/forecast')) return json(route, forecastHours());
     if (url.includes('query.wikidata.org/sparql')) { stats.sparql++; return json(route, SPARQL); }
     if (url.includes('wikidata.org')) return json(route, { entities: { Q1: { sitelinks: { enwiki: { title: 'Trsat Castle' } } } } });
@@ -197,6 +209,33 @@ try {
   const subjectPins = await page.$$eval('.mk.history, .mk.architecture, .mk.art, .mk.nature, .mk.reflection, .mk.lines, .mk.rooftop', els => els.filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.top < innerHeight && r.left >= 0 && r.left < innerWidth; }).length);
   check('subject pins visible on screen', subjectPins >= 7, `${subjectPins} visible`);
   await page.screenshot({ path: `${shots}/1-results.png` });
+
+  // Shoot today: ranked on its own, one forecast request, no extra map data.
+  check('shoot today: the best light shows without a press', await page.isVisible('#todayTeaser') && /Best light/.test(await page.textContent('#todayTeaser')), (await page.textContent('#todayTeaser')).replace(/\s+/g, ' '));
+  await page.click('#todayTeaser');
+  check('shoot today: tab opens from the summary', (await page.getAttribute('#tab-today', 'aria-selected')) === 'true' && !(await page.isVisible('#todayTeaser')));
+  const wins = await page.$$eval('.today-win', e => e.length);
+  const tScores = await page.$$eval('#todayBody .item .score b', els => els.map(e => +e.textContent));
+  check('shoot today: four times of day, spots ranked by score', wins === 4 && tScores.length >= 4 && tScores.every((x, i) => !i || x <= tScores[i - 1]), `${wins} windows, scores ${tScores}`);
+  check('shoot today: one forecast request, no extra map data', stats.light === 1 && stats.overpass === 2, `${stats.light} forecast, ${stats.overpass} Overpass`);
+  await page.click('.today-win[data-win^=sunset]');
+  const todayText = await page.textContent('#todayBody');
+  check('shoot today: says why and when', /Sky colour: great/.test(todayText) && /Toward the sunClear/.test(todayText) && /(Be there by \d\d:\d\d|Go now)/.test(todayText) && !/NaN|undefined|null/.test(todayText), todayText.replace(/\s+/g, ' ').slice(0, 300));
+  check('shoot today: includes views of the place', /Rijeka seen from/.test(todayText));
+  const topPins = await page.$$eval('.mk.top', e => e.length);
+  check('shoot today: listed spots stand out on the map', topPins >= 2, `${topPins} pins`);
+  await page.screenshot({ path: `${shots}/8-today.png` });
+  await page.click('#todayBody [data-spot="0"]');
+  check('shoot today: a spot opens its card or its view', await page.isVisible('#subjectView') || await page.isVisible('#panel-views .vantage.active'));
+  if (await page.isVisible('#backBtn')) await page.click('#backBtn');
+  const lightBefore = stats.light;
+  await page.$eval('#date', el => { el.value = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.click('#tab-today');
+  await page.waitForFunction(() => /^Shoot on /.test(document.querySelector('#todayTitle').textContent) && document.querySelectorAll('.today-win').length === 4);
+  check('shoot today: follows the chosen date', stats.light === lightBefore + 1, await page.textContent('#todayTitle'));
+  await page.$eval('#date', el => { el.value = new Date().toISOString().slice(0, 10); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.click('#tab-shoot');
+  check('shoot today: map pins go back to normal', (await page.$$eval('.mk.top', e => e.length)) === 0);
 
   await page.click('#chips [data-cat=reflection]');
   const refl = await page.$$eval('#shootList .item .title', els => els.map(e => e.textContent));
@@ -331,7 +370,14 @@ try {
   check('phone: panel is a bottom sheet', box.bottom >= 840 && box.top > 300, JSON.stringify(box));
   await m.screenshot({ path: `${shots}/4-phone.png` });
   const tabsFit = await m.$$eval('[role=tab], #savedBtn', els => els.every(e => { const r = e.getBoundingClientRect(); return r.width > 40 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }));
-  check('phone: all four result tabs and Saved fit in the bottom bar', tabsFit);
+  check('phone: all result tabs and Saved fit in the bottom bar', tabsFit);
+  await m.waitForSelector('#todayTeaser:not([hidden])');
+  await m.click('#tab-today');
+  await m.click('#sheetHandle');
+  await m.waitForSelector('.today-win');
+  await m.waitForTimeout(400);
+  check('phone: shoot today fits the width', await m.$eval('#scroll', e => e.scrollWidth <= e.clientWidth));
+  await m.screenshot({ path: `${shots}/9-today-phone.png` });
   const searchBox = await m.$eval('#search', el => el.getBoundingClientRect().toJSON());
   check('phone: search floats at the top of the map', searchBox.top < 80, JSON.stringify(searchBox));
   await m.goto(`${BASE}/scout/`);

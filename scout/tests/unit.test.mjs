@@ -12,6 +12,8 @@ import { toLayerItems, straightness, markHiddenGems } from '../js/layers.js';
 import { ideasFor } from '../js/ideas.js';
 import { uniqueSites, classifyMystic, toMysticPlaces, detectAlignments, chanceAlignments, synchronicCandidates, famousLines, rhumbPath, distanceToRhumb, crossTrack, mysticQuery, toWikidataPlaces, mergePlaces, DAMANHUR } from '../js/mystic.js';
 import { areaQuery } from '../js/scan.js';
+import { curve, dayWindows, upcomingWindows, forecastPoints, valuesAt, blockedToward, skyColour, conditions, skylineAngle, sunAtSpot, spotsFrom, rankWindow, planToday, bandOf, SHOTS } from '../js/today.js';
+import { ICON_NAMES } from '../js/icons.js';
 
 const rijeka = { lat: 45.3271, lng: 14.4422 };
 const near = (a, b, tol) => assert.ok(Math.abs(a - b) <= tol, `${a} not within ${tol} of ${b}`);
@@ -562,4 +564,126 @@ test('vantage: town views come from the terrain and avoid the hidden side', asyn
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+// ---------- Shoot today ----------
+const T_NOON = new Date('2026-12-27T11:00:00Z');
+/** The same weather at every hour of three days, with overrides. */
+function steadyWeather(over = {}, n = 7, path = {}) {
+  const base = { cloud_cover: 50, cloud_cover_low: 5, cloud_cover_mid: 20, cloud_cover_high: 30, precipitation: 0, precipitation_probability: 0, wind_speed_10m: 8, wind_gusts_10m: 14, wind_speed_850hPa: 30, relative_humidity_2m: 60, temperature_2m: 10, dew_point_2m: 3, visibility: 24000 };
+  const start = Date.UTC(2026, 11, 26) / 1000;
+  const make = vals => ({ hourly: { time: Array.from({ length: 96 }, (_, i) => start + i * 3600), ...Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, Array(96).fill(v)])) } });
+  return Array.from({ length: n }, (_, i) => make(i ? { ...base, ...over, ...path } : { ...base, ...over }));
+}
+const tSubject = (id, kind, extra = {}) => ({ id, kind, category: 'history', name: id, ...destination(rijeka, 90, 500), distance: 500, bearing: 90, score: 60, layers: [], tags: { name: id }, ...extra });
+
+test('today: windows are in order, and past ones give way to tomorrow', () => {
+  assert.deepEqual(dayWindows(T_NOON, rijeka).map(w => w.id), ['sunrise', 'day', 'sunset', 'blue']);
+  const evening = upcomingWindows(T_NOON, rijeka, new Date('2026-12-27T14:30:00Z'));
+  assert.deepEqual(evening.map(w => `${w.id} ${w.day}`), ['sunset today', 'blue today', 'sunrise tomorrow', 'day tomorrow']);
+  const midday = upcomingWindows(T_NOON, rijeka, new Date('2026-12-27T12:30:00Z'))[0];
+  assert.equal(midday.id, 'day');
+  assert.ok(midday.start >= new Date('2026-12-27T12:30:00Z') && midday.key >= midday.start);
+  assert.deepEqual(upcomingWindows(T_NOON, rijeka, new Date('2026-12-20T12:00:00Z')).map(w => w.day), ['date', 'date', 'date', 'date']);
+  // Polar night: no sunrise and no sunset, and nothing breaks.
+  const north = { lat: 78.2, lng: 15.6 };
+  assert.equal(planToday({ spots: [], pin: north, noon: T_NOON, points: forecastPoints(T_NOON, north), wx: null, now: T_NOON }).windows.length, 0);
+});
+
+test('today: forecast points run toward the sun', () => {
+  const pts = forecastPoints(T_NOON, rijeka);
+  assert.equal(pts.length, 7);
+  near(bearing(rijeka, pts.find(p => p.role === 'sunset')), 236, 4);
+  near(bearing(rijeka, pts.find(p => p.role === 'sunrise')), 124, 4);
+});
+
+test('today: forecast values are read between hours, and rain from the hour ahead', () => {
+  const place = { hourly: { time: [0, 3600, 7200], cloud_cover_low: [0, 100, 100], precipitation: [0, 2, 0], precipitation_probability: [0, 80, 10] } };
+  const v = valuesAt(place, new Date(1800 * 1000));
+  assert.equal(v.low, 50);
+  assert.equal(v.rainProb, 80);
+  assert.equal(v.high, null);
+  assert.equal(valuesAt(place, new Date(9e9)), null);
+});
+
+test('today: sky colour follows the cloud-layer rule', () => {
+  const v = (low, mid, high) => ({ low, mid, high, humidity: 60 });
+  const ideal = skyColour(v(5, 20, 35), 0.05), clear = skyColour(v(0, 0, 0), 0), grey = skyColour(v(95, 60, 50), 0.9);
+  const shut = skyColour(v(5, 20, 35), 0.95);
+  assert.ok(ideal > 0.85, `ideal ${ideal}`);
+  assert.ok(clear > 0.2 && clear < 0.5, `clear ${clear}`);
+  assert.ok(grey < 0.05, `grey ${grey}`);
+  assert.ok(shut < 0.1, `good sky, blocked horizon ${shut}`);
+  assert.ok(skyColour(v(5, 100, 100), 0.05) < 0.45, 'solid deck');
+  assert.equal(skyColour(null, null), null);
+  assert.equal(blockedToward([null, null]), null);
+  assert.equal(curve(5, [[0, 0], [10, 1]]), 0.5);
+  assert.equal(bandOf(80), 'Great'); assert.equal(bandOf(10), 'Poor');
+});
+
+test('today: the weather decides what comes first', () => {
+  const pts = forecastPoints(T_NOON, rijeka);
+  const spots = spotsFrom([tSubject('pond', 'water'), tSubject('view', 'viewpoint'), tSubject('statue', 'statue'), tSubject('street', 'lines'), tSubject('fall', 'waterfall'), tSubject('castle', 'castle'), tSubject('locked', 'castle', { tags: { access: 'private' } })], [], rijeka, 'Rijeka');
+  assert.equal(spots.length, 6, 'private places are left out');
+  const rank = (id, over, path) => rankWindow(spots, conditions(dayWindows(T_NOON, rijeka).find(w => w.id === id), pts, steadyWeather(over, 7, path)));
+  const find = (r, id) => r.list.find(x => x.spot.id === id);
+
+  const good = rank('sunset'), blocked = rank('sunset', {}, { cloud_cover_low: 100 });
+  assert.equal(good.list[0].spot.id, 'view');
+  assert.equal(good.list[0].shotId, 'colour');
+  assert.ok(good.score >= 75 && blocked.score < good.score - 10, `${good.score} vs ${blocked.score}`);
+  assert.match(good.list[0].stand, /Look (SW|WSW)/);
+
+  assert.equal(find(rank('day', { wind_speed_10m: 2 }), 'pond').shotId, 'mirror');
+  assert.ok(find(rank('day', { wind_speed_10m: 2 }), 'pond').score > (find(rank('day', { wind_speed_10m: 25 }), 'pond')?.score ?? 0) + 30);
+  assert.equal(find(rank('day', { cloud_cover: 100, cloud_cover_low: 90, wind_speed_850hPa: 10 }), 'statue').shotId, 'soft');
+  assert.equal(find(rank('day', { wind_speed_850hPa: 45 }), 'castle').shotId, 'streaks');
+  assert.equal(find(rank('day', { wind_speed_850hPa: 45 }), 'castle').nd, 'ND1000');
+  assert.equal(find(rank('blue', { precipitation: 1 }), 'street').shotId, 'wet');
+  assert.equal(find(rank('sunrise', { visibility: 400, cloud_cover_low: 100, cloud_cover: 100 }), 'view').shotId, 'mist');
+
+  const storm = rank('blue', { precipitation_probability: 95, wind_gusts_10m: 80 });
+  assert.ok(storm.score < rank('blue').score - 30);
+  assert.ok(storm.list.some(x => x.notes.some(n => n.type === 'rain')));
+  assert.ok(!find(storm, 'castle') || find(storm, 'castle').notes.some(n => n.type === 'gust'));
+  for (const r of [good, blocked, storm]) for (const x of r.list) assert.ok(x.score >= 0 && x.score <= 100 && x.why.every(w => !/NaN|null|undefined/.test(w)));
+});
+
+test('today: missing forecast fields and no forecast at all still rank', () => {
+  const spots = spotsFrom([tSubject('view', 'viewpoint'), tSubject('castle', 'castle')], [], rijeka, 'Rijeka');
+  const pts = forecastPoints(T_NOON, rijeka);
+  const none = planToday({ spots, pin: rijeka, noon: T_NOON, points: pts, wx: null, now: new Date('2026-12-20T12:00:00Z') });
+  assert.equal(none.hasForecast, false);
+  assert.ok(none.windows.every(w => w.list.length && w.list.every(x => Number.isFinite(x.score) && !x.why.length)));
+  const gaps = steadyWeather({ visibility: null, wind_speed_850hPa: null, wind_gusts_10m: null, dew_point_2m: null, precipitation_probability: null, relative_humidity_2m: null });
+  const plan = planToday({ spots, pin: rijeka, noon: T_NOON, points: pts, wx: gaps, now: new Date('2026-12-20T12:00:00Z') });
+  assert.ok(plan.windows.every(w => w.list.every(x => Number.isFinite(x.score) && x.why.every(s => !/NaN|null|undefined/.test(s)))));
+});
+
+test('today: hills take the low sun away early', () => {
+  const sunset = dayWindows(T_NOON, rijeka).find(w => w.id === 'sunset');
+  const flat = { elevation: () => 10 };
+  assert.equal(sunAtSpot(flat, rijeka, sunset).minutes <= 3, true);
+  // A 1000 m ridge 10 km to the west, about 5.6 degrees high.
+  const ridge = { elevation: p => { const d = distance(rijeka, p), b = bearing(rijeka, p); return d > 9000 && d < 11500 && b > 180 ? 1000 : 10; } };
+  near(skylineAngle(ridge, rijeka, 236), 6, 0.7);
+  const s = sunAtSpot(ridge, rijeka, sunset);
+  assert.ok(s.minutes >= 30 && s.minutes <= 70, `${s.minutes} min`);
+  const pts = forecastPoints(T_NOON, rijeka);
+  const spots = spotsFrom([tSubject('palace', 'palace', { ...rijeka })], [], rijeka, 'Rijeka');
+  const c = conditions(sunset, pts, steadyWeather({ cloud_cover: 0, cloud_cover_mid: 0, cloud_cover_high: 0, cloud_cover_low: 0 }));
+  const open = rankWindow(spots, c, { dem: flat }).list[0], shut = rankWindow(spots, c, { dem: ridge }).list[0];
+  assert.equal(open.shotId, 'golden');
+  assert.ok(open.score > shut.score && shut.at < open.at && shut.notes.some(n => n.type === 'sunGone'));
+});
+
+test('today: a view must look the right way, and every photo has an icon', () => {
+  const pts = forecastPoints(T_NOON, rijeka);
+  const view = (viewBearing, near) => ({ ...destination(rijeka, viewBearing + 180, 2000), near, spotLabel: 'Path', distance: 2000, fromTarget: (viewBearing + 180) % 360, viewBearing, wide: 'whole', los: { status: 'clear' }, lens: { focal: 70 } });
+  const spots = spotsFrom([], [view(236, 'East'), view(56, 'West')], rijeka, 'Kastav');
+  const r = rankWindow(spots, conditions(dayWindows(T_NOON, rijeka).find(w => w.id === 'sunset'), pts, steadyWeather()));
+  assert.equal(r.list[0].spot.name, 'Kastav seen from East');
+  assert.equal(r.list[0].shotId, 'colour');
+  assert.equal(r.list.find(x => x.spot.name.endsWith('West')).shotId, 'golden');
+  for (const s of SHOTS) assert.ok(ICON_NAMES.includes(s.icon), s.icon);
 });

@@ -11,9 +11,9 @@
   <link rel="preconnect" href="https://overpass-api.de" crossorigin>
   <link rel="preconnect" href="https://maps.mail.ru" crossorigin>
   <link rel="preconnect" href="https://photon.komoot.io" crossorigin>
-  <meta name="scout-build" content="202612161735">
-  <link rel="stylesheet" href="vendor/maplibre-gl.css?v=202612161735">
-  <link rel="stylesheet" href="styles.css?v=202612161735">
+  <meta name="scout-build" content="202612270940">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css?v=202612270940">
+  <link rel="stylesheet" href="styles.css?v=202612270940">
 </head>
 <body>
   <div id="map" aria-label="Map. Click or tap anywhere to drop a pin."></div>
@@ -52,6 +52,7 @@
       </div>
       <div class="rail-tabs" role="tablist" aria-label="Results" aria-orientation="vertical">
         <button role="tab" id="tab-shoot" aria-controls="panel-shoot" aria-selected="true"><span class="rail-ic" data-icon="camera"></span><span class="rail-label">Shoot</span><span class="count" id="shootCount">…</span></button>
+        <button role="tab" id="tab-today" aria-controls="panel-today" aria-selected="false" tabindex="-1" title="Shoot today"><span class="rail-ic" data-icon="today"></span><span class="rail-label">Today</span><span class="count" id="todayCount">…</span></button>
         <button role="tab" id="tab-park" aria-controls="panel-park" aria-selected="false" tabindex="-1"><span class="rail-ic" data-icon="parking"></span><span class="rail-label">Park</span><span class="count" id="parkCount">…</span></button>
         <button role="tab" id="tab-views" aria-controls="panel-views" aria-selected="false" tabindex="-1" title="Views of here"><span class="rail-ic" data-icon="nature"></span><span class="rail-label">Views</span><span class="count" id="viewsCount">…</span></button>
         <button role="tab" id="tab-mystic" aria-controls="panel-mystic" aria-selected="false" tabindex="-1" title="Energy &amp; myth"><span class="rail-ic" data-icon="mystic"></span><span class="rail-label">Energy</span><span class="count" id="mysticCount" hidden></span></button>
@@ -86,6 +87,7 @@
           <p class="kicker">Photo Scout</p>
           <h2 class="hero-title">Find the shot before you leave home.</h2>
           <p class="lede">Tap anywhere on the map or search a place. You get what's worth shooting, where to stand, the light, and where to park.</p>
+          <button id="todayNearMe" class="primary wide" type="button">Shoot today near me</button>
           <div class="features">
             <div class="feature"><span class="feature-ic" data-icon="camera"></span><div><b>Shoot</b><span>Statues, churches, castles and viewpoints, ranked by how photogenic they are.</span></div></div>
             <div class="feature"><span class="feature-ic" data-icon="pin"></span><div><b>Stand here</b><span>Camera spots with a clear sightline and the focal length for your 18–150 mm.</span></div></div>
@@ -112,10 +114,17 @@
           </div>
           <div id="lightStrip" class="light-strip" aria-live="polite"></div>
 
+          <button id="todayTeaser" class="item today-teaser" type="button" hidden></button>
+
           <div role="tabpanel" id="panel-shoot" aria-labelledby="tab-shoot">
             <div class="panel-head"><h3>Worth shooting</h3></div>
             <div class="filters" id="chips" role="group" aria-label="Filter subjects"></div>
             <div id="shootList" class="list" aria-live="polite"></div>
+          </div>
+          <div role="tabpanel" id="panel-today" aria-labelledby="tab-today" hidden>
+            <div class="panel-head"><h3 id="todayTitle">Shoot today</h3></div>
+            <p class="hint">The best spots around your pin for the light and weather coming up. Pick a time of day.</p>
+            <div id="todayBody" aria-live="polite"></div>
           </div>
           <div role="tabpanel" id="panel-park" aria-labelledby="tab-park" hidden>
             <div class="panel-head"><h3>Parking</h3></div>
@@ -179,33 +188,34 @@
       navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
     }
   </script>
-  <script src="vendor/maplibre-gl.js?v=202612161735"></script>
+  <script src="vendor/maplibre-gl.js?v=202612270940"></script>
   <!-- Every file carries the build version, so a browser never mixes a new page with old cached
        styles or scripts (GitHub Pages lets browsers keep files for 10 minutes). After any change in
        scout/, run: node scout/tools/bump-build.mjs  (the unit tests and CI check it). -->
   <script type="importmap">
     {
       "imports": {
-        "./js/api.js": "./js/api.js?v=202612161735",
-        "./js/geo.js": "./js/geo.js?v=202612161735",
-        "./js/icons.js": "./js/icons.js?v=202612161735",
-        "./js/ideas.js": "./js/ideas.js?v=202612161735",
-        "./js/layers.js": "./js/layers.js?v=202612161735",
-        "./js/linescience.js": "./js/linescience.js?v=202612161735",
-        "./js/longexposure.js": "./js/longexposure.js?v=202612161735",
-        "./js/lore.js": "./js/lore.js?v=202612161735",
-        "./js/main.js": "./js/main.js?v=202612161735",
-        "./js/mystic.js": "./js/mystic.js?v=202612161735",
-        "./js/optics.js": "./js/optics.js?v=202612161735",
-        "./js/places.js": "./js/places.js?v=202612161735",
-        "./js/scan.js": "./js/scan.js?v=202612161735",
-        "./js/store.js": "./js/store.js?v=202612161735",
-        "./js/sun.js": "./js/sun.js?v=202612161735",
-        "./js/terrain.js": "./js/terrain.js?v=202612161735",
-        "./js/vantage.js": "./js/vantage.js?v=202612161735"
+        "./js/api.js": "./js/api.js?v=202612270940",
+        "./js/geo.js": "./js/geo.js?v=202612270940",
+        "./js/icons.js": "./js/icons.js?v=202612270940",
+        "./js/ideas.js": "./js/ideas.js?v=202612270940",
+        "./js/layers.js": "./js/layers.js?v=202612270940",
+        "./js/linescience.js": "./js/linescience.js?v=202612270940",
+        "./js/longexposure.js": "./js/longexposure.js?v=202612270940",
+        "./js/lore.js": "./js/lore.js?v=202612270940",
+        "./js/main.js": "./js/main.js?v=202612270940",
+        "./js/mystic.js": "./js/mystic.js?v=202612270940",
+        "./js/optics.js": "./js/optics.js?v=202612270940",
+        "./js/places.js": "./js/places.js?v=202612270940",
+        "./js/scan.js": "./js/scan.js?v=202612270940",
+        "./js/store.js": "./js/store.js?v=202612270940",
+        "./js/sun.js": "./js/sun.js?v=202612270940",
+        "./js/terrain.js": "./js/terrain.js?v=202612270940",
+        "./js/today.js": "./js/today.js?v=202612270940",
+        "./js/vantage.js": "./js/vantage.js?v=202612270940"
       }
     }
   </script>
-  <script type="module" src="js/main.js?v=202612161735"></script>
+  <script type="module" src="js/main.js?v=202612270940"></script>
 </body>
 </html>

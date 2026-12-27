@@ -12,6 +12,14 @@ const P = {
   rooftop: '<path d="M8 21V9l4-4 4 4v12M8 13h8M12 2v3"/><path d="M17 6l3-3M20 3h-3M20 3v3"/>',
   gem: '<path d="M6 4h12l3 5-9 11L3 9z"/><path d="M3 9h18M9 4l3 16 3-16"/>',
   long: '<circle cx="12" cy="13" r="7"/><path d="M12 13V9M10 3h4M2 20c3-2 5 2 8 0s5 2 8 0 3 0 4 0"/>',
+  // Shoot today
+  today: '<path d="M4 17h16M7 21h10"/><path d="M7 17a5 5 0 0 1 10 0"/><path d="M12 5v4M4.5 9.5l2 2M19.5 9.5l-2 2"/>',
+  colour: '<path d="M3 18h18"/><path d="M7 18a5 5 0 0 1 10 0"/><path d="M4 9c2-2 4 1 6-1s4 1 6-1 3 0 4 0M8 4.5h8"/>',
+  golden: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/>',
+  blue: '<path d="M3 20h18M5 20V9h5v11M14 20V5h5v15M7.5 12.5v.1M7.5 16v.1M16.5 9v.1M16.5 12.5v.1M16.5 16v.1"/>',
+  mist: '<path d="M4 8h12M8 12h12M3 16h13M19 16h2"/>',
+  soft: '<path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1A4.5 4.5 0 0 1 17 18z"/>',
+  wet: '<path d="M12 3s5 5.3 5 9a5 5 0 0 1-10 0c0-3.7 5-9 5-9z"/><path d="M4 20c2.5-1.5 5-1.5 8 0s5.5 1.5 8 0"/>',
   // Energy & myth layer (loads on request)
   megalith: '<path d="M3 7.5h18l-1.5 3h-15z"/><path d="M7 10.5V20M17 10.5V20M3 20h18"/>',
   mound: '<path d="M2 19c2.5-7 17.5-7 20 0z"/><path d="M12 12.5V7M10 9h4"/>',
@@ -31,6 +39,8 @@ const P = {
   mystic: '<path d="M12 2l2.4 6.6L21 9.5l-5.2 4.3L17.6 21 12 17.2 6.4 21l1.8-7.2L3 9.5l6.6-.9z"/>',
   pin: '<path d="M12 21s7-6.2 7-12A7 7 0 0 0 5 9c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>',
 };
+
+export const ICON_NAMES = Object.keys(P);
 
 export function icon(name, size = 16) {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.nature}</svg>`;
