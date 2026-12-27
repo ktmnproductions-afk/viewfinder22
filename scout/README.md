@@ -6,6 +6,7 @@ A browser app for planning photographs anywhere in the world. Drop a pin, and it
 - **Things worth shooting:** castles, churches, statues, hills, viewpoints and more, ranked by a photo score.
 - **Where to stand:** for any subject, camera positions you can reach (paths, squares, piers, viewpoints) at the distance where it fills the frame on a Canon R50 with the RF-S 18–150 mm lens. Each one has a focal length, a terrain sightline check, its height relative to the subject and the best golden-hour light.
 - **Views of here:** where the place you pinned can really be seen from. The app loads the terrain all around (30 m elevation tiles), sweeps sightlines out from the pin across valleys and ridges, keeps the spots on a path or street with a clear view at a good focal length, and names the village each one is in (for Kastav: from Viškovo across the valley). Each says whether the whole place or only part of it is in view.
+- **Shot planner** (Plan tab): when the sun, the moon or the Milky Way lines up with your subject from each camera spot. A list of the best dates in the next 12 months, a time line to drag, a simulated R50 viewfinder with the moon at its true size, the real skyline from terrain data, and direction lines on the map. Drag the camera to try any spot, or let it work out where to stand for a moment. Plans can be saved or added to a calendar.
 - **Photo layers**, each with its own icon: long exposure, reflections, leading lines, rooftops and towers to climb, and hidden gems (photogenic places with almost no photos on Wikimedia Commons).
 - **Light:** golden and blue hour for any date, sunrise and sunset directions on the map, cloud and wind forecast, tripod advice.
 - **Shoot today:** the spots around the pin ranked for the light and weather of the next sunrise, day, sunset and blue hour. Each gets the photo that suits it best (coloured sky, golden light, city lights, long exposure, reflection, mist, wet streets), where to stand, when to be there, an ND hint and the reason for its score.
@@ -36,6 +37,9 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 | `js/optics.js` | R50 sensor maths: focal length for a subject size and distance, field of view |
 | `js/sun.js` | Sun position and golden/blue hour (SunCalc algorithm) |
 | `js/today.js` | Shoot today: shooting windows, cloud layers here and toward the sun, weather fit per kind of photo, hills that hide a low sun, ranking |
+| `js/sky.js` | Accurate positions of the sun, moon (with parallax, phase, size) and Milky Way (Meeus), tested against astronomy-engine |
+| `js/planner.js` | Shot planner maths: skyline from the camera, line-up search over a year, where to stand, viewfinder projection, calendar file |
+| `js/planui.js` | The Plan tab and its map lines |
 | `js/longexposure.js` | ND exposure maths, long-exposure scenes, wind advice |
 | `js/ideas.js` | Photo ideas per subject type, lens and light |
 | `js/lore.js` | Legends & folklore: hand-written local stories with sources, Wikipedia legend search (nearcoord) and sentence picking, your own notes |

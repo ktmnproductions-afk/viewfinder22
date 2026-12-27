@@ -697,3 +697,113 @@ test('today: a view must look the right way, and every photo has an icon', () =>
   assert.equal(r.list.find(x => x.spot.name.endsWith('West')).shotId, 'golden');
   for (const s of SHOTS) assert.ok(ICON_NAMES.includes(s.icon), s.icon);
 });
+
+// ---------- Shot planner ----------
+import { sunAt, moonAt, coreAt, phaseName } from '../js/sky.js';
+import { zonedTime, zonedParts, addDays, buildShot, buildSkyline, skylineAt, skyTrack, findLineups, dayEvents, standSpot, frame, discShare, toICS, reach, describePosition } from '../js/planner.js';
+
+const angle = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+
+test('sky: sun, moon and galactic centre match the astronomy-engine library', () => {
+  // [body, time, azimuth, altitude with refraction] for Kastav, from astronomy-engine 2.1.
+  const ref = [
+    ['sun', '2026-01-01T11:14:39.480Z', 182.106, 21.66], ['sun', '2026-07-11T07:25:21.000Z', 98.001, 39.402], ['sun', '2027-04-23T13:41:23.280Z', 238.966, 42.807],
+    ['moon', '2026-07-11T07:25:21.000Z', 159.953, 69.606], ['moon', '2026-10-14T17:30:41.760Z', 226.799, 1.962], ['moon', '2027-07-27T23:46:44.040Z', 73.299, 15.088],
+    ['core', '2026-01-01T11:14:39.480Z', 195.554, 14.024], ['core', '2026-10-14T17:30:41.760Z', 209.275, 9.72], ['core', '2027-07-27T23:46:44.040Z', 221.826, 3.258],
+  ];
+  const at = { sun: sunAt, moon: moonAt, core: coreAt };
+  for (const [body, time, az, alt] of ref) {
+    const p = at[body](new Date(time), 45.374, 14.35), tol = body === 'core' ? 0.1 : 0.04;
+    assert.ok(angle(p.azimuth, az) * Math.cos(alt * Math.PI / 180) < tol, `${body} ${time} azimuth ${p.azimuth} vs ${az}`);
+    assert.ok(Math.abs(p.altitude - alt) < tol, `${body} ${time} altitude ${p.altitude} vs ${alt}`);
+  }
+  // Total solar eclipse of 12 Aug 2026 (17:46 UTC greatest): a new moon.
+  const m = moonAt(new Date('2026-08-12T17:46:00Z'), 45.374, 14.35);
+  assert.ok(m.fraction < 0.005);
+  assert.equal(phaseName(m.fraction, m.waxing), 'New moon');
+});
+
+test('planner: wall-clock times in the place zone, across summer time', () => {
+  assert.equal(zonedTime('2027-01-22', 17 * 60, 'Europe/Zagreb').toISOString(), '2027-01-22T16:00:00.000Z');
+  assert.equal(zonedTime('2027-07-01', 0, 'Europe/Zagreb').toISOString(), '2027-06-30T22:00:00.000Z');
+  assert.equal(zonedTime('2027-03-29', 0, 'Europe/Zagreb') - zonedTime('2027-03-28', 0, 'Europe/Zagreb'), 23 * 3600000);
+  assert.deepEqual(zonedParts(new Date('2027-06-30T22:30:00Z'), 'Europe/Zagreb'), { date: '2027-07-01', minutes: 30 });
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+});
+
+const flatTiles = metres => async () => {
+  const v = metres + 32768, px = new Uint8Array(256 * 256 * 3);
+  for (let i = 0; i < px.length; i += 3) { px[i] = Math.floor(v / 256); px[i + 1] = v % 256; }
+  return px;
+};
+
+test('planner: line-ups put the body behind the subject, clear of the skyline', async () => {
+  setTileLoader(flatTiles(10));
+  const church = { lat: 45.374, lng: 14.35, kind: 'church', name: 'Church', tags: {} };
+  const start = Date.UTC(2026, 11, 27);
+  const track = await skyTrack(church, start, 365, { pause: async () => {} });
+  const west = await buildShot(destination(church, 270, 700), church); // looking east
+  assert.ok(west.terrain && !west.hidden);
+  assert.ok(Math.abs(west.top - 2.3) < 0.15, `30 m church at 700 m stands ${west.top}° high`);
+  const list = findLineups(track, west, { focal: 100 });
+  assert.ok(list.some(l => l.body === 'sun') && list.some(l => l.body === 'moon'));
+  for (const l of list) {
+    const p = { sun: sunAt, moon: moonAt, core: coreAt }[l.body](l.time, west.cam.lat, west.cam.lng);
+    assert.ok(angle(p.azimuth, west.bearing) < 4, `${l.body} at ${p.azimuth}`);
+    assert.ok(p.altitude > skylineAt(west.far, p.azimuth));
+    assert.ok(l.rising, 'looking east everything rises');
+  }
+  // Due east, the sun rises behind it around both equinoxes.
+  const months = list.filter(l => l.body === 'sun').map(l => l.time.getUTCMonth());
+  assert.ok(months.every(m => [2, 3, 8, 9].includes(m)) && months.length === 2, months.join());
+  assert.ok(!list.some(l => l.body === 'core'), 'the core never stands due east at 45° north');
+  const r = reach(track, west, 'core');
+  assert.ok(r.from > 130 && r.to < 230, JSON.stringify(r));
+  const north = await buildShot(destination(church, 0, 700), church); // looking south
+  const cores = findLineups(track, north, { focal: 18, bodies: ['core'] });
+  assert.ok(cores.length >= 3);
+  for (const c of cores) assert.ok(c.sunAltitude < -15);
+});
+
+test('planner: hills make the skyline and delay the moonrise', () => {
+  const cam = { lat: 45.37, lng: 14.35 };
+  const hill = { elevation: p => { const d = distance(cam, p), b = bearing(cam, p); return b > 45 && b < 135 && d > 2000 && d < 2600 ? 210 : 10; } };
+  const flat = { elevation: () => 10 };
+  const open = { cam, near: null, ...buildSkyline(cam, 11.6, flat, flat) };
+  const shut = { cam, near: null, ...buildSkyline(cam, 11.6, hill, flat) };
+  assert.ok(Math.abs(skylineAt(shut.far, 90) - 5.6) < 0.3, `${skylineAt(shut.far, 90)}`);
+  assert.ok(skylineAt(open.far, 90) <= 0);
+  const from = Date.UTC(2027, 2, 21), to = from + 86400000;
+  const up = s => dayEvents(s, from, to).find(e => e.body === 'sun' && e.type === 'rise').time;
+  const late = (up(shut) - up(open)) / 60000;
+  assert.ok(late > 25 && late < 45, `sunrise ${late} min later behind a 5.6° hill`);
+});
+
+test('planner: where to stand puts the moon on the subject', async () => {
+  setTileLoader(flatTiles(10));
+  const church = { lat: 45.374, lng: 14.35, kind: 'church', name: 'Church', tags: {} };
+  const t = new Date('2027-01-22T16:20:00Z');
+  const moon = moonAt(t, church.lat, church.lng);
+  const spot = await standSpot(church, 'moon', t);
+  assert.ok(spot, `moon ${moon.altitude}° high`);
+  const shot = await buildShot(spot, church);
+  const seen = moonAt(t, spot.lat, spot.lng);
+  assert.ok(angle(seen.azimuth, shot.bearing) < 0.3);
+  assert.ok(Math.abs(seen.altitude - shot.top) < 0.6, `${seen.altitude} vs ${shot.top}`);
+  assert.match(describePosition(shot, 'moon', seen.azimuth, seen.altitude, seen.radius), /top/);
+  assert.equal(await standSpot(church, 'moon', new Date('2027-01-22T10:00:00Z')), null, 'moon below the horizon');
+});
+
+test('planner: viewfinder projection and calendar file', () => {
+  const f = frame(90, 5, 50, 600);
+  assert.ok(Math.abs(f.hfov - horizontalFov(50)) < 1e-9);
+  const c = f.project(90, 5);
+  assert.ok(Math.abs(c.x - 300) < 1e-6 && Math.abs(c.y - f.H / 2) < 1e-6);
+  assert.ok(f.project(92, 5).x > 300 && f.project(90, 7).y < f.H / 2);
+  assert.equal(f.project(270, 0), null);
+  assert.ok(Math.abs(discShare(0.26, 150) - 0.091) < 0.002);
+  const ics = toICS({ title: 'Full moon, Kastav', time: new Date('2027-01-22T16:18:00Z'), note: 'a\nb', lat: 45.1, lng: 14.2 });
+  assert.match(ics, /DTSTART:20270122T153300Z/);
+  assert.match(ics, /SUMMARY:Full moon\\, Kastav/);
+  assert.ok(ics.split('\r\n').every(l => l.length <= 75));
+});
