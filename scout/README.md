@@ -7,6 +7,7 @@ A browser app for planning photographs anywhere in the world. Drop a pin, and it
 - **Where to stand:** for any subject, camera positions you can reach (paths, squares, piers, viewpoints) at the distance where it fills the frame on a Canon R50 with the RF-S 18–150 mm lens. Each one has a focal length, a terrain sightline check, its height relative to the subject and the best golden-hour light.
 - **Views of here:** where the place you pinned can really be seen from. The app loads the terrain all around (30 m elevation tiles), sweeps sightlines out from the pin across valleys and ridges, keeps the spots on a path or street with a clear view at a good focal length, and names the village each one is in (for Kastav: from Viškovo across the valley). Each says whether the whole place or only part of it is in view.
 - **Shot planner** (Plan tab): when the sun, the moon or the Milky Way lines up with your subject from each camera spot. A list of the best dates in the next 12 months, a time line to drag, a simulated R50 viewfinder with the moon at its true size, the real skyline from terrain data, and direction lines on the map. Drag the camera to try any spot, or let it work out where to stand for a moment. Plans can be saved or added to a calendar.
+- **Buildings in the way** (Buildings tab): every camera spot, for the place or for one subject, checked against the building footprints in OpenStreetMap. Blocked spots are dropped, partly blocked ones say what hides the view and how much, and the building to blame is red on the map. Where a height isn't mapped the result says whether it hangs on the guess.
 - **Photo layers**, each with its own icon: long exposure, reflections, leading lines, rooftops and towers to climb, and hidden gems (photogenic places with almost no photos on Wikimedia Commons).
 - **Light:** golden and blue hour for any date, sunrise and sunset directions on the map, cloud and wind forecast, tripod advice.
 - **Shoot today:** the spots around the pin ranked for the light and weather of the next sunrise, day, sunset and blue hour. Each gets the photo that suits it best (coloured sky, golden light, city lights, long exposure, reflection, mist, wet streets), where to stand, when to be there, an ND hint and the reason for its score.
@@ -40,6 +41,8 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 | `js/sky.js` | Accurate positions of the sun, moon (with parallax, phase, size) and Milky Way (Meeus), tested against astronomy-engine |
 | `js/planner.js` | Shot planner maths: skyline from the camera, line-up search over a year, where to stand, viewfinder projection, calendar file |
 | `js/planui.js` | The Plan tab and its map lines |
+| `js/buildings.js` | Buildings in the way: footprints and height ranges from OpenStreetMap, rays from the camera to a grid across the subject, visible share |
+| `js/buildui.js` | The Buildings tab and its map layers |
 | `js/longexposure.js` | ND exposure maths, long-exposure scenes, wind advice |
 | `js/ideas.js` | Photo ideas per subject type, lens and light |
 | `js/lore.js` | Legends & folklore: hand-written local stories with sources, Wikipedia legend search (nearcoord) and sentence picking, your own notes |
@@ -50,6 +53,7 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 ## Limits to know
 
 - Sightlines use a 90 m terrain model for close subjects and 30 m tiles for towns and peaks: hills block views, buildings and trees don't. Check the spot on the satellite map.
+- The Buildings tab only knows buildings in OpenStreetMap, and few have a mapped height (Dec 2026: 23% in the centre of Rijeka, about 1% in Kastav and Opatija). The rest get a usual height for their type and size; for 96% of Rijeka-area buildings with mapped floors, the true height was inside that range. Trees are not included.
 - Parking comes from OpenStreetMap. A mapped car park doesn't guarantee space, legal access or the current price.
 - Subject sizes are typical values unless OpenStreetMap has a mapped height.
 

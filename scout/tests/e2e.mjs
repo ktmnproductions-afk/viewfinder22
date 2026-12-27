@@ -73,6 +73,18 @@ function vantageReply(body) {
   return { elements: els };
 }
 
+// A ten-floor block 40 m in front of the first camera spot asked about, on the way to the subject.
+function buildingsReply(body) {
+  stats.buildings++;
+  const m = body.match(/wr(?:\.b)?\(around:\d+,(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\)/);
+  if (!m) return { elements: [] };
+  const [lat, lng, lat2, lng2] = m.slice(1).map(Number);
+  const kx = 111195 * Math.cos(lat * Math.PI / 180), ky = 111195;
+  const dx = (lng2 - lng) * kx, dy = (lat2 - lat) * ky, len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
+  const at = (along, side) => ({ lat: lat + (uy * along + ux * side) / ky, lon: lng + (ux * along - uy * side) / kx });
+  return { elements: [{ type: 'way', id: 7001, tags: { building: 'apartments', 'building:levels': '10' }, geometry: [at(40, -60), at(60, -60), at(60, 60), at(40, 60), at(40, -60)] }] };
+}
+
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const json = (route, data) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(data) });
 
@@ -95,7 +107,7 @@ const lightReply = url => {
 };
 
 const TERRAIN = flatTerrarium(10);
-const stats = { terrain: 0, overpass: 0, area: 0, mystic: 0, sparql: 0, light: 0, wpArea: 0, wpText: 0 };
+const stats = { terrain: 0, overpass: 0, area: 0, mystic: 0, sparql: 0, light: 0, wpArea: 0, wpText: 0, buildings: 0 };
 async function routeAll(context) {
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, async route => {
     const url = route.request().url();
@@ -111,6 +123,7 @@ async function routeAll(context) {
         return json(route, { elements: [...SUBJECTS, mark('layers'), ...LAYERS, mark('parking'), ...PARKING] });
       }
       if (body.includes('node[natural~')) { stats.mystic++; return json(route, { elements: MYSTIC }); }
+      if (body.includes('[building]')) return json(route, buildingsReply(body));
       if (body.includes('amenity=parking')) return json(route, { elements: PARKING });
       if (body.includes('tower:type')) return json(route, { elements: LAYERS });
       if (body.includes('out geom')) return json(route, vantageReply(body));
@@ -352,6 +365,27 @@ try {
   check('planner: back to the subject and its camera spots', await page.isVisible('#vantageList .vantage') && (await page.$$eval('.mk.camera', e => e.length)) >= 3);
   await page.click('#backBtn');
 
+  // Buildings tab: checked on opening, no button; the blocked spot is dropped and says why.
+  check('buildings: nothing is asked for before the tab is opened', stats.buildings === 0);
+  const viewsBefore = await page.textContent('#townViews');
+  await page.click('#tab-build');
+  await page.waitForSelector('#buildBody [data-b]', { timeout: 20000 });
+  const bld = await page.evaluate(() => { const r = window.photoScout.buildings.data.result; return { n: r.spots.length, status: r.spots.map(s => s.walls.status) }; });
+  check('buildings: one spot dropped, the rest kept', bld.status.filter(s => s === 'blocked').length === 1 && (await page.textContent('#buildCount')) === String(bld.n - 1) && (await page.textContent('.build-dropped summary')) === '1 dropped spot', JSON.stringify(bld));
+  await page.click('.build-dropped summary');
+  await page.click('.build-dropped [data-show]');
+  check('buildings: says which building is in the way', /Blocked by buildings A block of flats 40 m in front of you hides all of the view/.test((await page.textContent('.build-dropped .build-verdict'))), await page.textContent('.build-dropped .build-verdict'));
+  const src = id => page.evaluate(i => window.photoScout.map.getSource(i).serialize().data.features.length, id);
+  check('buildings: the building and the sightlines are on the map', (await src('build-walls')) === 1 && (await src('build-lines')) === bld.n && (await page.$$eval('.mk.build-cam', e => e.length)) === bld.n);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${shots}/10-buildings.png` });
+  await page.selectOption('#buildTarget', 'way/101');
+  await page.waitForFunction(() => window.photoScout.buildings.data.result?.target.id === 'way/101', null, { timeout: 20000 });
+  check('buildings: checks one subject too', /camera spots see Trsat Castle/.test(await page.textContent('.build-sum')), await page.textContent('.build-sum'));
+  await page.click('#tab-views');
+  check('buildings: the Views list is unchanged', (await page.textContent('#townViews')) === viewsBefore && (await src('build-lines')) === 0 && (await page.$$eval('.mk.build-cam', e => e.length)) === 0);
+  await page.click('#tab-shoot');
+
   // Energy & myth: nothing loads until asked, then one request finds places and lines.
   check('energy & myth does not load on its own', stats.mystic === 0 && stats.sparql === 0 && stats.wpArea === 0 && (await page.$$eval('.mk.mystic', e => e.length)) === 0, `${stats.mystic} requests`);
   await page.click('#tab-mystic');
@@ -441,6 +475,11 @@ try {
   const inView = await m.$$eval('#planTimeline, #planFrame', els => els.map(e => e.getBoundingClientRect().top));
   check('phone: time line and preview are on screen together', inView.every(t => t > 300 && t < 700), inView.map(Math.round).join(', '));
   await m.screenshot({ path: `${shots}/9-phone-planner.png` });
+  await m.click('#tab-build');
+  await m.waitForSelector('#buildBody [data-b]');
+  await m.waitForTimeout(800);
+  check('phone: buildings list fits the width', await m.$eval('#scroll', e => e.scrollWidth <= e.clientWidth));
+  await m.screenshot({ path: `${shots}/11-phone-buildings.png` });
   await m.goto(`${BASE}/scout/`);
   await m.waitForSelector('#introView .feature');
   await m.click('#sheetHandle');
