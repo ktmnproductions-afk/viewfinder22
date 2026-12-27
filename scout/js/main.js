@@ -20,6 +20,7 @@ import { planToday, spotsFrom, forecastPoints, bandOf } from './today.js';
 import { loadDEM } from './terrain.js';
 import { initTrips, savedOn } from './tripsui.js';
 import { createPlanner } from './planui.js';
+import { createBuildings } from './buildui.js';
 import { loadSaved, addSaved, removeSaved, toGPX, download, readHash, writeHash, mapsLink } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -165,6 +166,7 @@ function addOverlayLayers() {
   add({ id: 'wedge-line', type: 'line', source: 'wedges', paint: { 'line-color': '#5fb8ff', 'line-width': ['case', ['get', 'active'], 2, 1], 'line-opacity': .8 } });
   add({ id: 'mystic-line', type: 'line', source: 'mystic-lines', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['get', 'active'], 4, 2.2], 'line-opacity': ['case', ['get', 'active'], .95, .7], 'line-dasharray': [3, 1.5] } });
   add({ id: 'sightline', type: 'line', source: 'sightlines', paint: { 'line-color': ['get', 'color'], 'line-width': 2, 'line-dasharray': [1, 1.5] } });
+  buildings.addLayers(add);
   planner.addLayers(add);
 }
 
@@ -183,7 +185,7 @@ function redrawOverlays() {
   if (!styleLoaded) return;
   setData('area', state.pin ? [circle(state.pin, +$('radius').value)] : []);
   const sunF = [];
-  if (state.pin && state.times && !planner.active()) { // the planner draws its own sun and moon lines
+  if (state.pin && state.times && !planner.active() && !buildings.active()) { // the planner draws its own sun and moon lines
     const len = Math.min(+$('radius').value, 3000);
     const add = (d, color, label) => {
       if (!d) return;
@@ -198,13 +200,14 @@ function redrawOverlays() {
   drawMysticLines();
   drawVantageOverlays();
   planner.draw();
+  buildings.draw();
 }
 
 let activeVantage = 0;
 function drawVantageOverlays(activeIndex = activeVantage) {
   activeVantage = activeIndex;
   if (!styleLoaded) return;
-  const ownLines = ['mystic', 'plan'].some(t => $(`tab-${t}`)?.getAttribute('aria-selected') === 'true');
+  const ownLines = ['mystic', 'plan', 'build'].some(t => $(`tab-${t}`)?.getAttribute('aria-selected') === 'true');
   const list = state.view === 'subject' ? state.vantages : state.view === 'place' && !ownLines ? state.townVantages : [];
   const target = state.view === 'subject' ? state.subject : state.pin;
   const wedges = [], lines = [];
@@ -235,6 +238,17 @@ const planner = createPlanner({
 });
 window.photoScout.planner = planner;
 
+// ---------- Buildings in the way (buildui.js draws the tab, buildings.js does the maths) ----------
+const buildings = createBuildings({
+  map, state, esc, setData, marker, markerButton, friendlyError,
+  mapReady: () => styleLoaded,
+  noon: placeNoon,
+  redraw: () => redrawOverlays(),
+  fit: fitToViews,
+  savedChanged: list => { state.saved = list; renderSavedCount(); },
+});
+window.photoScout.buildings = buildings;
+
 function marker(el, p, onClick) {
   if (onClick) el.addEventListener('click', ev => { ev.stopPropagation(); onClick(); });
   return new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([p.lng, p.lat]).addTo(map);
@@ -264,6 +278,7 @@ function show(view) {
   markTodaySpots();
   drawVantageOverlays();
   planner.sync();
+  buildings.sync();
 }
 
 let toastTimer;
@@ -339,6 +354,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
   resetMystic();
   resetToday();
   planner.reset();
+  buildings.reset();
 
   const radius = +$('radius').value;
   if (zoom) map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), radius <= 1000 ? 15 : radius <= 2000 ? 14 : radius <= 5000 ? 12.5 : 11.5), duration: 600 });
@@ -365,6 +381,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     if (!name) $('placeName').textContent = r.town || r.label || 'Dropped pin';
     trips.renderBar();
     planner.renamed();
+    buildings.renamed();
   });
   forecast(state.pin, $('date').value, { signal }).then(f => {
     if (signal.aborted || !f) return;
@@ -433,6 +450,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     $('todayBody').querySelector('[data-retry]').onclick = () => setPin(state.pin, { name, zoom: false });
     $('viewsCount').textContent = '!';
     planner.setPlace(placeTarget(), []);
+    buildings.setPlace(placeTarget(), []);
     $('townViews').innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
     $('townViews').querySelector('[data-retry]').onclick = () => runTownViews(signal);
   });
@@ -739,12 +757,13 @@ async function runVantages(target, mode, container, signal) {
     const res = await findVantages(target, { mode, date: placeNoon(), signal });
     if (signal.aborted) return;
     if (mode === 'subject') state.vantages = res.vantages;
-    else { state.townVantages = res.vantages; $('viewsCount').textContent = res.vantages.length; planner.setPlace(target, res.vantages); renderToday(); }
+    else { state.townVantages = res.vantages; $('viewsCount').textContent = res.vantages.length; planner.setPlace(target, res.vantages); buildings.setPlace(target, res.vantages); renderToday(); }
     renderVantages(res, target, mode, container);
   } catch (err) {
     if (signal.aborted) return;
     if (mode === 'town') {
       planner.setPlace(target, []);
+      buildings.setPlace(target, []);
       $('viewsCount').textContent = '!';
       container.innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
       container.querySelector('[data-retry]').onclick = () => runTownViews(signal);
@@ -766,7 +785,7 @@ function runTownViews(signal) {
 function renderVantages(res, target, mode, container) {
   const list = res.vantages;
   const head = res.lineMode ? '<p class="small-print muted">Stand at either end, camera low, and look along the line. 18–24 mm makes it stretch into the frame.</p>'
-    : res.terrainSource === 'terrain' ? `<p class="small-print muted">Searched the hills and valleys all around, ${formatDistance(res.band.near)}–${formatDistance(res.band.far)} away: ${esc(target.name || 'this place')} can be seen from about ${Math.round(100 * res.seenFrom / Math.max(1, res.checked))}% of them. These are the best spots on a path or street, with a clear sightline over the terrain (30 m terrain data, so trees and buildings are not included), sized for the ${CAMERA.minFocal}–${CAMERA.maxFocal} mm. ${res.mappedViews ? `${res.mappedViews} ${res.mappedViews === 1 ? 'is a viewpoint' : 'are viewpoints'} mapped in OpenStreetMap; the rest are worked out from the terrain, not known photo spots.` : 'None of the mapped viewpoints nearby can see it, so all of these are worked out from the terrain, not known photo spots.'}${res.hiddenMapped ? ` ${res.hiddenMapped} mapped ${res.hiddenMapped === 1 ? 'viewpoint is' : 'viewpoints are'} left out because hills block the view onto it.` : ''}</p>`
+    : res.terrainSource === 'terrain' ? `<p class="small-print muted">Searched the hills and valleys all around, ${formatDistance(res.band.near)}–${formatDistance(res.band.far)} away: ${esc(target.name || 'this place')} can be seen from about ${Math.round(100 * res.seenFrom / Math.max(1, res.checked))}% of them. These are the best spots on a path or street, with a clear sightline over the terrain (30 m terrain data, so trees and buildings are not included: the Buildings tab checks the buildings), sized for the ${CAMERA.minFocal}–${CAMERA.maxFocal} mm. ${res.mappedViews ? `${res.mappedViews} ${res.mappedViews === 1 ? 'is a viewpoint' : 'are viewpoints'} mapped in OpenStreetMap; the rest are worked out from the terrain, not known photo spots.` : 'None of the mapped viewpoints nearby can see it, so all of these are worked out from the terrain, not known photo spots.'}${res.hiddenMapped ? ` ${res.hiddenMapped} mapped ${res.hiddenMapped === 1 ? 'viewpoint is' : 'viewpoints are'} left out because hills block the view onto it.` : ''}</p>`
     : `<p class="small-print muted">Checked ${res.checked} spots ${formatDistance(res.band.near)}–${formatDistance(res.band.far)} away, sized for a ${Math.round(res.band.size)} m ${res.band.axis === 'height' ? 'tall' : 'wide'} subject (${esc(res.band.sizeSource)}) on the ${CAMERA.minFocal}–${CAMERA.maxFocal} mm.${res.terrainChecked ? ` Sightlines use 90 m terrain data, so buildings and trees are not included.` : ' Terrain data was unavailable, so sightlines are not checked.'}</p>`;
   if (!list.length) {
     container.innerHTML = head + '<div class="empty">No mapped paths or viewpoints at the right distance. Try the satellite map to look for open ground.</div>';
@@ -872,7 +891,7 @@ const trips = initTrips({
 });
 
 // ---------- Tabs, filters, search ----------
-const tabs = ['shoot', 'today', 'park', 'views', 'plan', 'mystic'];
+const tabs = ['shoot', 'today', 'park', 'views', 'build', 'plan', 'mystic'];
 function selectTab(name) {
   for (const t of tabs) {
     const on = t === name;
@@ -884,10 +903,12 @@ function selectTab(name) {
   markTodaySpots();
   drawVantageOverlays();
   planner.sync();
+  buildings.sync();
 }
 tabs.forEach((t, i) => {
   $(`tab-${t}`).addEventListener('click', () => {
     if (!state.pin) { toast('Drop a pin on the map or search a place first.'); return; }
+    if (t === 'build') buildings.home(state.view === 'subject' ? state.subject : null);
     if (state.view !== 'place') { state.subjectCtrl?.abort(); state.vantages = []; show('place'); }
     $('panel').classList.remove('collapsed');
     if (t === 'plan') planner.home();

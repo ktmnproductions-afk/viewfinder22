@@ -75,6 +75,8 @@ jobs:
         run: node scout/tests/bench-overpass.mjs 45.3271 14.4422 2000 --mystic
       - name: Views of Kastav from the terrain (one must be from Viškovo)
         run: node scout/tests/views-check.mjs
+      - name: Buildings in the way (Kastav and St Vitus, real footprints)
+        run: node scout/tests/buildings-check.mjs
       - name: Legends & folklore sources (OSM places, Wikipedia legends)
         env:
           CHROME_PATH: /usr/bin/google-chrome

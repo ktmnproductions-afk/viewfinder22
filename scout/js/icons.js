@@ -20,6 +20,8 @@ const P = {
   mist: '<path d="M4 8h12M8 12h12M3 16h13M19 16h2"/>',
   soft: '<path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-1A4.5 4.5 0 0 1 17 18z"/>',
   wet: '<path d="M12 3s5 5.3 5 9a5 5 0 0 1-10 0c0-3.7 5-9 5-9z"/><path d="M4 20c2.5-1.5 5-1.5 8 0s5.5 1.5 8 0"/>',
+  // Buildings in the way
+  build: '<path d="M3 21h18M8 21V5h8v16M11 9h2M11 13h2"/><path d="M1.5 13H5M19 13h3.5" stroke-dasharray="2 2"/>',
   // Shot planner
   plan: '<path d="M3 18h18"/><path d="M6 18a6 6 0 0 1 12 0"/><path d="M12 8V4M4.5 10.5L3 9M19.5 10.5L21 9M9.8 5.8L12 3.6l2.2 2.2"/>',
   sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3L7 7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7"/>',

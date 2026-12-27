@@ -13,6 +13,7 @@ import { ideasFor } from '../js/ideas.js';
 import { uniqueSites, classifyMystic, toMysticPlaces, detectAlignments, chanceAlignments, synchronicCandidates, famousLines, rhumbPath, distanceToRhumb, crossTrack, mysticQuery, toWikidataPlaces, mergePlaces, DAMANHUR } from '../js/mystic.js';
 import { areaQuery } from '../js/scan.js';
 import { curve, dayWindows, upcomingWindows, forecastPoints, valuesAt, blockedToward, skyColour, conditions, skylineAngle, sunAtSpot, spotsFrom, rankWindow, planToday, openWater, bandOf, SHOTS } from '../js/today.js';
+import { heightOf, toBuildings, crossing, checkSpot, openSpots, strips, subjectGrid, othersThan, buildingQuery } from '../js/buildings.js';
 import { ICON_NAMES } from '../js/icons.js';
 
 const rijeka = { lat: 45.3271, lng: 14.4422 };
@@ -850,4 +851,87 @@ test('planner: viewfinder projection and calendar file', () => {
   assert.match(ics, /DTSTART:20270122T153300Z/);
   assert.match(ics, /SUMMARY:Full moon\\, Kastav/);
   assert.ok(ics.split('\r\n').every(l => l.length <= 75));
+});
+
+// ---------- Buildings in the way ----------
+const flat = () => 10;
+const plane = p => [(p.lng - rijeka.lng) * 111195 * Math.cos(rijeka.lat * Math.PI / 180), (p.lat - rijeka.lat) * 111195];
+// A box `along` metres north of the camera, which looks north at the subject.
+function boxAt(from, along, { half = 60, deep = 10, ...tags } = {}, id = 1) {
+  const c = (d, e) => { const p = destination(destination(from, 0, d), 90, e); return { lat: p.lat, lon: p.lng }; };
+  return { type: 'way', id, tags: { building: 'yes', ...tags }, geometry: [c(along, -half), c(along + deep, -half), c(along + deep, half), c(along, half), c(along, -half)] };
+}
+const tower = { ...rijeka, kind: 'tower', tags: { height: '20' }, id: 'node/1' };
+const towerGrid = subjectGrid(tower, distanceBand(tower, 'subject'));
+const cam = destination(rijeka, 180, 500);
+const look = (...els) => checkSpot(cam, tower, towerGrid, toBuildings(els, rijeka), flat, plane);
+
+test('building heights: mapped height, floors, and an honest range when neither is mapped', () => {
+  assert.deepEqual([heightOf({ height: '12,5 m' }).low, heightOf({ height: '12,5 m' }).high], [12.5, 12.5]);
+  near(heightOf({ height: "40'" }).likely, 12.2, 0.1);
+  const f = heightOf({ building: 'yes', 'building:levels': '3' });
+  assert.ok(f.low < f.likely && f.likely < f.high && f.source === 'levels');
+  const g = heightOf({ building: 'garage' }), h = heightOf({ building: 'house' });
+  assert.ok(g.high < h.likely && h.source === 'estimate');
+});
+
+test('a 10 m house 50 m away hides a 20 m tower 500 m away', () => {
+  const r = look(boxAt(cam, 50, { height: '10' }));
+  assert.equal(r.status, 'blocked');
+  assert.ok(r.sure && r.seen === 0);
+  near(r.blockers[0].distance, 50, 1);
+});
+
+test('low walls, buildings beside or behind the subject, and roofs on posts do not block', () => {
+  assert.equal(look(boxAt(cam, 50, { height: '1.2' })).seen, 1);
+  assert.equal(look(boxAt(cam, 520, { height: '40' })).status, 'clear');
+  assert.equal(look(boxAt(destination(cam, 90, 200), 50, { height: '40' })).status, 'clear');
+  assert.equal(look(boxAt(cam, 50, { building: 'roof', height: '10' })).status, 'clear');
+  assert.equal(look(boxAt(cam, 50, { 'building:min_level': '1', height: '10' })).status, 'clear');
+});
+
+test('a building near the tower hides only its foot', () => {
+  const r = look(boxAt(cam, 440, { height: '9' }));
+  assert.equal(r.status, 'partly');
+  assert.ok(r.from > 5 && r.from < 15, `${r.from}`);
+});
+
+test('an unmapped height that decides the answer is marked as unsure', () => {
+  assert.equal(look(boxAt(cam, 440, { building: 'house' })).sure, false);
+  assert.equal(look(boxAt(cam, 30, { building: 'house' })).sure, true);
+});
+
+test('the subject itself, and the building you stand in, are not in the way', () => {
+  const band = distanceBand(tower, 'subject');
+  const own = toBuildings([boxAt(cam, 495, { height: '20' }), boxAt(cam, 60, {}, 2)], rijeka);
+  assert.deepEqual(othersThan(tower, band, own, plane).map(b => b.id), ['way/2']);
+  assert.equal(look(boxAt(cam, -5, { height: '10' })).status, 'clear');
+});
+
+test('multipolygon buildings count, and the request stays small near the subject', () => {
+  const el = boxAt(cam, 50, { height: '10' });
+  const half = [el.geometry.slice(0, 3), el.geometry.slice(2)];
+  const rel = { type: 'relation', id: 9, tags: { building: 'yes', height: '10' }, members: half.map(geometry => ({ type: 'way', role: 'outer', geometry })) };
+  assert.equal(look(rel).status, 'blocked');
+  assert.ok(crossing(toBuildings([rel], rijeka)[0], plane(cam), plane(rijeka)));
+  assert.equal((buildingQuery(tower, [destination(rijeka, 0, 200)], towerGrid).match(/around/g) || []).length, 1);
+});
+
+test('buildings are only asked for where the view passes low', () => {
+  // A valley 100 m deep between the camera and the tower.
+  const spot = destination(rijeka, 180, 3000);
+  const valley = p => { const d = distance(p, spot); return d > 400 && d < 2600 ? 0 : 100; };
+  const s = strips([spot], tower, towerGrid, 0, valley);
+  const covered = s.reduce((sum, x) => sum + distance(x.a, x.b), 0);
+  assert.ok(covered > 700 && covered < 1100, `${Math.round(covered)} m`);
+  near(strips([spot], tower, towerGrid, 0, flat).reduce((sum, x) => sum + distance(x.a, x.b), 0), 3000, 60);
+});
+
+test('open views are found on nearby streets, and only where no house is in the way', () => {
+  const band = distanceBand(tower, 'subject');
+  const street = (id, d) => ({ type: 'way', id, tags: { highway: 'footway' }, geometry: [-80, 80].map(e => { const p = destination(destination(rijeka, d > 0 ? 0 : 180, Math.abs(d)), 90, e); return { lat: p.lat, lon: p.lng }; }) });
+  const buildings = toBuildings([boxAt(destination(rijeka, 180, 100), 10, { height: '15', half: 200 })], rijeka);
+  const r = openSpots(tower, [street(1, 100), street(2, -100)], { band, grid: towerGrid, buildings, dem: { elevation: flat }, xy: plane, reach: 300 });
+  assert.ok(r.spots.length >= 1 && r.tried > 15);
+  assert.ok(r.spots.every(s => s.lat > rijeka.lat && s.walls.status === 'clear'));
 });

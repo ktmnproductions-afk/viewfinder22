@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://overpass-api.de" crossorigin>
   <link rel="preconnect" href="https://maps.mail.ru" crossorigin>
   <link rel="preconnect" href="https://photon.komoot.io" crossorigin>
-  <meta name="scout-build" content="202612270958">
-  <link rel="stylesheet" href="vendor/maplibre-gl.css?v=202612270958">
-  <link rel="stylesheet" href="styles.css?v=202612270958">
+  <meta name="scout-build" content="202612271006">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css?v=202612271006">
+  <link rel="stylesheet" href="styles.css?v=202612271006">
 </head>
 <body>
   <div id="map" aria-label="Map. Click or tap anywhere to drop a pin."></div>
@@ -58,6 +58,7 @@
         <button role="tab" id="tab-today" aria-controls="panel-today" aria-selected="false" tabindex="-1" title="Shoot today"><span class="rail-ic" data-icon="today"></span><span class="rail-label">Today</span><span class="count" id="todayCount">…</span></button>
         <button role="tab" id="tab-park" aria-controls="panel-park" aria-selected="false" tabindex="-1"><span class="rail-ic" data-icon="parking"></span><span class="rail-label">Park</span><span class="count" id="parkCount">…</span></button>
         <button role="tab" id="tab-views" aria-controls="panel-views" aria-selected="false" tabindex="-1" title="Views of here"><span class="rail-ic" data-icon="nature"></span><span class="rail-label">Views</span><span class="count" id="viewsCount">…</span></button>
+        <button role="tab" id="tab-build" aria-controls="panel-build" aria-selected="false" tabindex="-1" title="Buildings in the way"><span class="rail-ic" data-icon="build"></span><span class="rail-label">Buildings</span><span class="count" id="buildCount"></span></button>
         <button role="tab" id="tab-plan" aria-controls="panel-plan" aria-selected="false" tabindex="-1" title="Sun, moon and Milky Way planner"><span class="rail-ic" data-icon="plan"></span><span class="rail-label">Plan</span><span class="count" id="planCount">…</span></button>
         <button role="tab" id="tab-mystic" aria-controls="panel-mystic" aria-selected="false" tabindex="-1" title="Energy &amp; myth"><span class="rail-ic" data-icon="mystic"></span><span class="rail-label">Energy</span><span class="count" id="mysticCount" hidden></span></button>
       </div>
@@ -148,6 +149,12 @@
             <p class="hint">Spots with a view back onto this place: viewpoints, high ground, piers and bridges, checked for a terrain sightline. Numbered on the map as camera pins.</p>
             <div id="townViews" class="list" aria-live="polite"></div>
           </div>
+          <div role="tabpanel" id="panel-build" aria-labelledby="tab-build" hidden>
+            <div class="panel-head"><h3>Buildings in the way</h3></div>
+            <p class="hint">Every camera spot checked against the buildings between you and the subject. Blocked spots are dropped, and the building to blame turns red on the map.</p>
+            <div id="buildPick" class="plan-pick build-pick"></div>
+            <div id="buildBody" aria-live="polite"></div>
+          </div>
           <div role="tabpanel" id="panel-plan" aria-labelledby="tab-plan" hidden></div>
           <div role="tabpanel" id="panel-mystic" aria-labelledby="tab-mystic" hidden>
             <div class="panel-head"><h3>Energy &amp; myth</h3></div>
@@ -206,40 +213,42 @@
       navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
     }
   </script>
-  <script src="vendor/maplibre-gl.js?v=202612270958"></script>
+  <script src="vendor/maplibre-gl.js?v=202612271006"></script>
   <!-- Every file carries the build version, so a browser never mixes a new page with old cached
        styles or scripts (GitHub Pages lets browsers keep files for 10 minutes). After any change in
        scout/, run: node scout/tools/bump-build.mjs  (the unit tests and CI check it). -->
   <script type="importmap">
     {
       "imports": {
-        "./js/api.js": "./js/api.js?v=202612270958",
-        "./js/geo.js": "./js/geo.js?v=202612270958",
-        "./js/icons.js": "./js/icons.js?v=202612270958",
-        "./js/ideas.js": "./js/ideas.js?v=202612270958",
-        "./js/layers.js": "./js/layers.js?v=202612270958",
-        "./js/linescience.js": "./js/linescience.js?v=202612270958",
-        "./js/longexposure.js": "./js/longexposure.js?v=202612270958",
-        "./js/lore.js": "./js/lore.js?v=202612270958",
-        "./js/main.js": "./js/main.js?v=202612270958",
-        "./js/mystic.js": "./js/mystic.js?v=202612270958",
-        "./js/offline.js": "./js/offline.js?v=202612270958",
-        "./js/optics.js": "./js/optics.js?v=202612270958",
-        "./js/places.js": "./js/places.js?v=202612270958",
-        "./js/planner.js": "./js/planner.js?v=202612270958",
-        "./js/planui.js": "./js/planui.js?v=202612270958",
-        "./js/scan.js": "./js/scan.js?v=202612270958",
-        "./js/sky.js": "./js/sky.js?v=202612270958",
-        "./js/store.js": "./js/store.js?v=202612270958",
-        "./js/sun.js": "./js/sun.js?v=202612270958",
-        "./js/terrain.js": "./js/terrain.js?v=202612270958",
-        "./js/today.js": "./js/today.js?v=202612270958",
-        "./js/trips.js": "./js/trips.js?v=202612270958",
-        "./js/tripsui.js": "./js/tripsui.js?v=202612270958",
-        "./js/vantage.js": "./js/vantage.js?v=202612270958"
+        "./js/api.js": "./js/api.js?v=202612271006",
+        "./js/buildings.js": "./js/buildings.js?v=202612271006",
+        "./js/buildui.js": "./js/buildui.js?v=202612271006",
+        "./js/geo.js": "./js/geo.js?v=202612271006",
+        "./js/icons.js": "./js/icons.js?v=202612271006",
+        "./js/ideas.js": "./js/ideas.js?v=202612271006",
+        "./js/layers.js": "./js/layers.js?v=202612271006",
+        "./js/linescience.js": "./js/linescience.js?v=202612271006",
+        "./js/longexposure.js": "./js/longexposure.js?v=202612271006",
+        "./js/lore.js": "./js/lore.js?v=202612271006",
+        "./js/main.js": "./js/main.js?v=202612271006",
+        "./js/mystic.js": "./js/mystic.js?v=202612271006",
+        "./js/offline.js": "./js/offline.js?v=202612271006",
+        "./js/optics.js": "./js/optics.js?v=202612271006",
+        "./js/places.js": "./js/places.js?v=202612271006",
+        "./js/planner.js": "./js/planner.js?v=202612271006",
+        "./js/planui.js": "./js/planui.js?v=202612271006",
+        "./js/scan.js": "./js/scan.js?v=202612271006",
+        "./js/sky.js": "./js/sky.js?v=202612271006",
+        "./js/store.js": "./js/store.js?v=202612271006",
+        "./js/sun.js": "./js/sun.js?v=202612271006",
+        "./js/terrain.js": "./js/terrain.js?v=202612271006",
+        "./js/today.js": "./js/today.js?v=202612271006",
+        "./js/trips.js": "./js/trips.js?v=202612271006",
+        "./js/tripsui.js": "./js/tripsui.js?v=202612271006",
+        "./js/vantage.js": "./js/vantage.js?v=202612271006"
       }
     }
   </script>
-  <script type="module" src="js/main.js?v=202612270958"></script>
+  <script type="module" src="js/main.js?v=202612271006"></script>
 </body>
 </html>

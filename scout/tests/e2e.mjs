@@ -219,6 +219,27 @@ try {
   check('planner: back to the subject and its camera spots', await page.isVisible('#vantageList .vantage') && (await page.$$eval('.mk.camera', e => e.length)) >= 3);
   await page.click('#backBtn');
 
+  // Buildings tab: checked on opening, no button; the blocked spot is dropped and says why.
+  check('buildings: nothing is asked for before the tab is opened', stats.buildings === 0);
+  const viewsBefore = await page.textContent('#townViews');
+  await page.click('#tab-build');
+  await page.waitForSelector('#buildBody [data-b]', { timeout: 20000 });
+  const bld = await page.evaluate(() => { const r = window.photoScout.buildings.data.result; return { n: r.spots.length, status: r.spots.map(s => s.walls.status) }; });
+  check('buildings: one spot dropped, the rest kept', bld.status.filter(s => s === 'blocked').length === 1 && (await page.textContent('#buildCount')) === String(bld.n - 1) && (await page.textContent('.build-dropped summary')) === '1 dropped spot', JSON.stringify(bld));
+  await page.click('.build-dropped summary');
+  await page.click('.build-dropped [data-show]');
+  check('buildings: says which building is in the way', /Blocked by buildings A block of flats 40 m in front of you hides all of the view/.test((await page.textContent('.build-dropped .build-verdict'))), await page.textContent('.build-dropped .build-verdict'));
+  const src = id => page.evaluate(i => window.photoScout.map.getSource(i).serialize().data.features.length, id);
+  check('buildings: the building and the sightlines are on the map', (await src('build-walls')) === 1 && (await src('build-lines')) === bld.n && (await page.$$eval('.mk.build-cam', e => e.length)) === bld.n);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${shots}/10-buildings.png` });
+  await page.selectOption('#buildTarget', 'way/101');
+  await page.waitForFunction(() => window.photoScout.buildings.data.result?.target.id === 'way/101', null, { timeout: 20000 });
+  check('buildings: checks one subject too', /11 camera spots see Trsat Castle past the buildings/.test(await page.textContent('.build-sum')), await page.textContent('.build-sum'));
+  await page.click('#tab-views');
+  check('buildings: the Views list is unchanged', (await page.textContent('#townViews')) === viewsBefore && (await src('build-lines')) === 0 && (await page.$$eval('.mk.build-cam', e => e.length)) === 0);
+  await page.click('#tab-shoot');
+
   // Energy & myth: nothing loads until asked, then one request finds places and lines.
   check('energy & myth does not load on its own', stats.mystic === 0 && stats.sparql === 0 && stats.wpArea === 0 && (await page.$$eval('.mk.mystic', e => e.length)) === 0, `${stats.mystic} requests`);
   await page.click('#tab-mystic');
@@ -308,6 +329,11 @@ try {
   const inView = await m.$$eval('#planTimeline, #planFrame', els => els.map(e => e.getBoundingClientRect().top));
   check('phone: time line and preview are on screen together', inView.every(t => t > 300 && t < 700), inView.map(Math.round).join(', '));
   await m.screenshot({ path: `${shots}/9-phone-planner.png` });
+  await m.click('#tab-build');
+  await m.waitForSelector('#buildBody [data-b]');
+  await m.waitForTimeout(800);
+  check('phone: buildings list fits the width', await m.$eval('#scroll', e => e.scrollWidth <= e.clientWidth));
+  await m.screenshot({ path: `${shots}/11-phone-buildings.png` });
   await m.goto(`${BASE}/scout/`);
   await m.waitForSelector('#introView .feature');
   await m.click('#sheetHandle');

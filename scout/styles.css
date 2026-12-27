@@ -311,6 +311,25 @@ details.more summary { cursor: pointer; color: var(--lime2); font-size: 12px; ma
 .mk-dot.lines { background: var(--lines); } .mk-dot.rooftop { background: var(--rooftop); } .mk-dot.gem { background: var(--gem); }
 .mk-dot.free { background: var(--parking); border-radius: 5px; } .mk-dot.unknown { background: var(--check); border-radius: 5px; } .mk-dot.camera { background: var(--camera); color: #fff; }
 
+/* ---------- Buildings in the way ---------- */
+.plan-pick.build-pick { grid-template-columns: 1fr; }
+#buildBody .title, #buildBody .meta { display: block; }
+#buildBody .title { font-weight: 600; }
+#buildBody .meta { font-size: 12px; color: var(--muted); }
+body.building-check .today-teaser { display: none; }
+.build-sum { margin: 0 0 var(--space-3); }
+.build-verdict { margin: var(--space-2) 0; font-size: 13px; }
+.build-verdict b { display: block; }
+.build-dropped { margin-top: var(--space-3); }
+.build-dropped .list { margin-top: var(--space-2); }
+.badge.build-clear, .mk.build-clear { background: var(--ok); color: #fff; }
+.badge.build-partly, .mk.build-partly { background: var(--check); color: var(--ink); }
+.badge.build-blocked, .mk.build-blocked { background: var(--danger); color: #fff; }
+.badge.build-hill, .mk.build-hill, .badge.build-unknown, .mk.build-unknown { background: #726b5e; color: #fff; }
+.badge[class*=build-] { border-radius: 50%; }
+body.building-check .mk.camera:not(.build-cam) { display: none; }
+body.building-check .mk.subject, body.building-check .mk.parking { filter: opacity(.35); }
+
 /* ---------- Shot planner ---------- */
 :root { --sky-sun: #f6b73c; --sky-moon: #a9bbe0; --sky-core: #c3a2ee; }
 .badge.sky-sun, .mk-dot.sky-sun, .mk.sky-sun { background: var(--sky-sun); }

@@ -60,6 +60,18 @@ function vantageReply(body) {
   return { elements: els };
 }
 
+// A ten-floor block 40 m in front of the first camera spot asked about, on the way to the subject.
+function buildingsReply(body) {
+  stats.buildings++;
+  const m = body.match(/wr(?:\.b)?\(around:\d+,(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\)/);
+  if (!m) return { elements: [] };
+  const [lat, lng, lat2, lng2] = m.slice(1).map(Number);
+  const kx = 111195 * Math.cos(lat * Math.PI / 180), ky = 111195;
+  const dx = (lng2 - lng) * kx, dy = (lat2 - lat) * ky, len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
+  const at = (along, side) => ({ lat: lat + (uy * along + ux * side) / ky, lon: lng + (ux * along - uy * side) / kx });
+  return { elements: [{ type: 'way', id: 7001, tags: { building: 'apartments', 'building:levels': '10' }, geometry: [at(40, -60), at(60, -60), at(60, 60), at(40, 60), at(40, -60)] }] };
+}
+
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const json = (route, data) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(data) });
 
@@ -82,7 +94,7 @@ const lightReply = url => {
 };
 
 const TERRAIN = flatTerrarium(10);
-export const stats = { terrain: 0, overpass: 0, area: 0, mystic: 0, sparql: 0, light: 0, wpArea: 0, wpText: 0 };
+export const stats = { terrain: 0, overpass: 0, area: 0, mystic: 0, sparql: 0, light: 0, wpArea: 0, wpText: 0, buildings: 0 };
 export async function routeAll(context) {
   await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, async route => {
     const url = route.request().url();
@@ -99,6 +111,7 @@ export async function routeAll(context) {
       }
       if (body.includes('node[natural~')) { stats.mystic++; return json(route, { elements: MYSTIC }); }
       if (body.includes('[place~') && body.includes('[highway~') && !body.includes('around:')) return json(route, WALK);
+      if (body.includes('[building]')) return json(route, buildingsReply(body));
       if (body.includes('amenity=parking')) return json(route, { elements: PARKING });
       if (body.includes('tower:type')) return json(route, { elements: LAYERS });
       if (body.includes('out geom')) return json(route, vantageReply(body));
