@@ -14,17 +14,17 @@ import { CAMERA, distanceFor, lensAdvice, subjectSize } from './optics.js';
 import { sunTimes, sunPosition, lightingFor } from './sun.js';
 import { loadDEM, viewshed, sightline } from './terrain.js';
 
-const WALKABLE = 'footway|path|pedestrian|steps|track|living_street|residential|unclassified|tertiary|secondary|primary|service|cycleway|bridleway';
+export const WALKABLE = 'footway|path|pedestrian|steps|track|living_street|residential|unclassified|tertiary|secondary|primary|service|cycleway|bridleway';
 const EFFECTIVE_RADIUS = 6371008.8 * 4 / 3; // standard refraction
 
-const SPOT_LABEL = {
+export const SPOT_LABEL = {
   viewpoint: 'Mapped viewpoint', peak: 'Summit', pier: 'Pier', bridge: 'Bridge', footway: 'Footpath',
   path: 'Path', pedestrian: 'Square or pedestrian street', steps: 'Steps', track: 'Track', cycleway: 'Cycle path',
   bridleway: 'Path', living_street: 'Quiet street', residential: 'Street', unclassified: 'Minor road',
   service: 'Service road', tertiary: 'Road', secondary: 'Main road', primary: 'Main road',
 };
 
-const SPOT_BONUS = {
+export const SPOT_BONUS = {
   viewpoint: 25, peak: 15, pier: 12, bridge: 12, pedestrian: 10, footway: 8, path: 8, steps: 8, cycleway: 5,
   bridleway: 5, track: 4, living_street: 4, residential: 1, unclassified: 0, service: -2, tertiary: -4,
   secondary: -8, primary: -10,

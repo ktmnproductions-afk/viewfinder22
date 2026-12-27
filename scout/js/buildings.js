@@ -10,9 +10,10 @@
 // and a highest height. If the answer is the same for all three it does not hang
 // on the guess; if not, the result says so.
 import { overpass } from './api.js';
-import { distance, destination, bearing } from './geo.js';
-import { distanceBand } from './vantage.js';
-import { loadDEM } from './terrain.js';
+import { distance, destination, bearing, compass, angleDiff } from './geo.js';
+import { distanceBand, WALKABLE, SPOT_LABEL, SPOT_BONUS } from './vantage.js';
+import { lensAdvice } from './optics.js';
+import { loadDEM, sightline } from './terrain.js';
 
 const EYE = 1.6;
 const EFFECTIVE_RADIUS = 6371008.8 * 4 / 3; // standard refraction
@@ -143,11 +144,16 @@ const SIDES = [-1, -0.5, 0, 0.5, 1];
 const LEVELS = ['low', 'likely', 'high'];
 const classOf = share => share >= 0.8 ? 'clear' : share >= 0.35 ? 'partly' : 'blocked';
 
+const CHURCH = /^(church|cathedral|chapel|basilica)$/;
+
 /** The buildings that are not part of the subject itself. */
 export function othersThan(target, band, buildings, xy) {
   const c = xy(target);
   const own = band.axis === 'width' && target.kind !== 'peak' ? band.size * 0.35 : 0;
-  return buildings.filter(b => b.id !== target.id && !contains(b, c) && (!own || gapTo(b, c) > own));
+  // A church mapped as a point beside its own walls is still that church.
+  const itself = b => (target.name && b.name === target.name && gapTo(b, c) < 60)
+    || (CHURCH.test(target.kind) && CHURCH.test(b.tags.building) && gapTo(b, c) < 15);
+  return buildings.filter(b => b.id !== target.id && !contains(b, c) && !itself(b) && (!own || gapTo(b, c) > own));
 }
 
 /**
@@ -212,57 +218,128 @@ export function checkSpot(spot, target, grid, buildings, elevation, xy) {
 
 // ---------- Map data ----------
 
-/** The strips of ground between each spot and the subject, widening toward it. */
-export function strips(spots, target, grid, own = 0) {
+const TALL = 30; // metres: where the view passes higher than this, only a rare tower could reach it
+export const SEARCH_RADIUS = 450;
+
+/**
+ * The strips of ground where buildings can matter: from each spot to the subject,
+ * widening toward it, leaving out stretches where the view passes high over a valley.
+ */
+export function strips(spots, target, grid, own = 0, elevation = () => 0) {
   const out = [];
   for (const s of spots) {
     const total = distance(s, target), end = Math.max(20, total - own * 0.8), brg = bearing(s, target);
-    const cuts = [0, ...[250, 900, 2500].filter(d => d < end * 0.75), end];
-    for (let i = 1; i < cuts.length; i++) {
-      out.push({ a: cuts[i - 1] ? destination(s, brg, cuts[i - 1]) : s, b: destination(s, brg, cuts[i]), r: Math.ceil(grid.half * cuts[i] / total + 8) });
+    const eye = elevation(s) + EYE, foot = elevation(target) + grid.heights[0];
+    const at = d => d ? destination(s, brg, d) : s;
+    const step = Math.min(50, end / 4);
+    const low = d => {
+      const over = eye + (foot - eye) * d / total - d * (total - d) / (2 * EFFECTIVE_RADIUS) - elevation(at(d));
+      return !(over > TALL); // unknown ground counts as low
+    };
+    const add = (a, b) => out.push({ a: at(a), b: at(b), r: Math.ceil(grid.half * b / total + 8) });
+    let from = null;
+    for (let d = 0; d < end; d += step) {
+      const to = Math.min(end, d + step);
+      const need = low(d) || low(to);
+      if (need && from === null) from = d;
+      // Cut long stretches so the narrow part near the camera is not searched as wide as the far end.
+      if (from !== null && (!need || to - from >= Math.max(250, from))) { add(from, need ? to : d); from = null; }
     }
+    if (from !== null) add(from, end);
   }
   return out;
 }
 
-export function buildingQuery(target, spots, grid, own = 0) {
+export function buildingQuery(target, spots, grid, { own = 0, elevation, streets = 0 } = {}) {
   const c = p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
-  const far = Math.max(...spots.map(s => distance(s, target)));
-  if (far <= 450) return `[out:json][timeout:25];\nwr(around:${Math.ceil(far + 10)},${c(target)})[building];\nout geom qt;`;
-  // One read of the area when it is small enough, otherwise a search per strip.
-  const set = far <= 2000;
-  const src = set ? 'wr.b' : 'wr';
-  const f = set ? '' : '[building]';
-  return `[out:json][timeout:25];
-${set ? `wr(around:${Math.ceil(far + 10)},${c(target)})[building]->.b;\n` : ''}(
-  ${strips(spots, target, grid, own).map(s => `${src}(around:${s.r},${c(s.a)},${c(s.b)})${f};`).join('\n  ')}
-);
-out geom qt;`;
+  const inside = spots.filter(s => distance(s, target) <= SEARCH_RADIUS), outside = spots.filter(s => !inside.includes(s));
+  const round = Math.ceil(Math.max(streets, ...inside.map(s => distance(s, target))) + 10);
+  const parts = strips(outside, target, grid, own, elevation).map(s => `wr(around:${s.r},${c(s.a)},${c(s.b)})[building];`);
+  if (streets || inside.length) parts.unshift(`wr(around:${round},${c(target)})[building];`);
+  if (streets) parts.push(`way(around:${streets},${c(target)})[highway~"^(${WALKABLE})$"][access!~"^(private|no)$"][tunnel!=yes][indoor!=yes];`);
+  return `[out:json][timeout:25];\n(\n  ${parts.join('\n  ')}\n);\nout geom qt;`;
+}
+
+// ---------- Looking for open views ----------
+
+/**
+ * In narrow streets most sampled spots end up behind a house. This walks every
+ * mapped street and path near the subject and keeps the places that do see it.
+ */
+export function openSpots(target, ways, { band, grid, buildings, dem, xy, reach, max = 6, taken = [] }) {
+  const near = Math.max(8, band.near * 0.7), tried = new Set(), found = [];
+  const elevation = p => dem.elevation(p);
+  const aimH = band.axis === 'height' ? band.size * 0.6 : 8;
+  for (const w of ways) {
+    const line = w.geometry.filter(Boolean).map(g => ({ lat: g.lat, lng: g.lon }));
+    for (let i = 1; i < line.length; i++) {
+      const len = distance(line[i - 1], line[i]), n = Math.max(1, Math.round(len / 15));
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n;
+        const p = { lat: line[i - 1].lat + (line[i].lat - line[i - 1].lat) * t, lng: line[i - 1].lng + (line[i].lng - line[i - 1].lng) * t };
+        const [x, y] = xy(p), cell = `${Math.round(x / 10)},${Math.round(y / 10)}`;
+        const d = Math.hypot(x, y);
+        if (d < near || d > reach || tried.has(cell)) continue;
+        tried.add(cell);
+        const walls = checkSpot(p, target, grid, buildings, elevation, xy);
+        if (walls.status !== 'clear' && walls.status !== 'partly') continue;
+        const lens = lensAdvice(band.size, d, { fill: band.fill, axis: band.axis });
+        const kind = w.tags.bridge && w.tags.bridge !== 'no' ? 'bridge' : w.tags.highway;
+        const score = walls.seen * 60 + walls.seenLow * 20 + (SPOT_BONUS[kind] ?? 0) - (lens.note ? 10 : 0);
+        found.push({ ...p, d, walls, lens, kind, name: w.tags.name || '', score: Math.round(score) });
+      }
+    }
+  }
+  found.sort((a, b) => b.score - a.score);
+  const kept = [];
+  for (const f of found) {
+    const brg = bearing(target, f);
+    const close = o => Math.abs(angleDiff(bearing(target, o), brg)) < 30 && Math.abs(distance(target, o) - f.d) < Math.max(25, f.d * 0.4);
+    if (kept.some(close) || taken.some(close)) continue;
+    const los = sightline(dem, f, target, { aimH, skipNear: 30 });
+    if (los.status === 'blocked') continue;
+    const view = bearing(f, target);
+    kept.push({
+      lat: f.lat, lng: f.lng, name: f.name, spot: f.kind, spotLabel: SPOT_LABEL[f.kind] || 'Mapped way', near: '',
+      distance: f.d, viewBearing: view, viewCompass: compass(view), fromTarget: brg, lens: f.lens, los, score: f.score, walls: f.walls, found: true,
+    });
+    if (kept.length >= max) break;
+  }
+  return { spots: kept, tried: tried.size };
 }
 
 const ORDER = { clear: 0, partly: 1, unknown: 2, blocked: 3, hill: 4 };
+const seesIt = s => s.walls.status === 'clear' || s.walls.status === 'partly';
 
 /**
- * Check camera spots (from findVantages) against the buildings around them.
+ * Check camera spots (from findVantages) against the buildings around them and,
+ * for a subject seen from its own streets, look for open views nearby.
  * Resolves with the spots, best first, each with its `walls` result.
  */
 export async function checkBuildings(target, vantages, { signal } = {}) {
-  const band = distanceBand(target, target.kind === 'town' ? 'town' : 'subject');
+  const town = target.kind === 'town';
+  const band = distanceBand(target, town ? 'town' : 'subject');
   const grid = subjectGrid(target, band);
-  if (!vantages.length) return { spots: [], buildings: 0, mapped: 0, grid, band };
+  const streets = town || target.kind === 'peak' ? 0 : Math.round(Math.min(SEARCH_RADIUS, band.far));
+  if (!vantages.length && !streets) return { spots: [], buildings: 0, mapped: 0, tried: 0, grid, band };
   const own = band.axis === 'width' && target.kind !== 'peak' ? band.size * 0.35 : 0;
-  const far = Math.max(...vantages.map(v => distance(v, target)));
-  const [data, dem] = await Promise.all([
-    overpass(buildingQuery(target, vantages, grid, own), { signal, near: target }),
-    loadDEM(target, far + grid.half + 100, { signal }),
-  ]);
+  const far = Math.max(streets, ...vantages.map(v => distance(v, target)));
+  const dem = await loadDEM(target, far + grid.half + 100, { signal });
+  const elevation = p => dem.elevation(p);
+  const data = await overpass(buildingQuery(target, vantages, grid, { own, elevation, streets }), { signal, near: target });
   const xy = projector(target);
   const all = othersThan(target, band, toBuildings(data.elements, target), xy);
-  const elevation = p => dem.elevation(p);
-  const spots = vantages.map((v, i) => {
+  const spots = vantages.map(v => {
     const walls = checkSpot(v, target, grid, all, elevation, xy);
-    return { ...v, index: i, walls: v.los?.status === 'blocked' ? { ...walls, status: 'hill', sure: true } : walls };
+    return { ...v, walls: v.los?.status === 'blocked' ? { ...walls, status: 'hill', sure: true } : walls };
   });
+  let tried = 0;
+  if (streets) {
+    const ways = data.elements.filter(e => e.type === 'way' && e.tags?.highway && !e.tags.building && e.geometry);
+    const open = openSpots(target, ways, { band, grid, buildings: all, dem, xy, reach: streets, taken: spots.filter(seesIt) });
+    spots.push(...open.spots);
+    tried = open.tried;
+  }
   spots.sort((a, b) => ORDER[a.walls.status] - ORDER[b.walls.status] || Math.round((b.walls.seen - a.walls.seen) * 10) || b.score - a.score);
-  return { spots, buildings: all.length, mapped: all.filter(b => b.h.source !== 'estimate').length, grid, band };
+  return { spots, buildings: all.length, mapped: all.filter(b => b.h.source !== 'estimate').length, tried, streets, grid, band };
 }

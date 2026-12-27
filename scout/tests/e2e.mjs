@@ -381,7 +381,7 @@ try {
   await page.screenshot({ path: `${shots}/10-buildings.png` });
   await page.selectOption('#buildTarget', 'way/101');
   await page.waitForFunction(() => window.photoScout.buildings.data.result?.target.id === 'way/101', null, { timeout: 20000 });
-  check('buildings: checks one subject too', /camera spots see Trsat Castle/.test(await page.textContent('.build-sum')), await page.textContent('.build-sum'));
+  check('buildings: checks one subject too', /11 camera spots see Trsat Castle past the buildings/.test(await page.textContent('.build-sum')), await page.textContent('.build-sum'));
   await page.click('#tab-views');
   check('buildings: the Views list is unchanged', (await page.textContent('#townViews')) === viewsBefore && (await src('build-lines')) === 0 && (await page.$$eval('.mk.build-cam', e => e.length)) === 0);
   await page.click('#tab-shoot');

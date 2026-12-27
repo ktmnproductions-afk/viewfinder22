@@ -168,11 +168,12 @@ export function createBuildings(ui) {
     const { spots, target } = result;
     const kept = spots.filter(good), dropped = spots.filter(s => !good(s));
     $('buildCount').textContent = kept.length;
+    const extra = kept.filter(s => s.found).length;
     const cards = list => list.map(s => card(s, spots.indexOf(s), target)).join('');
     const known = result.buildings ? `${result.mapped} of the ${result.buildings} buildings checked ${result.mapped === 1 ? 'has' : 'have'} a mapped height or number of floors. The rest use a usual height for their type and size.` : 'No buildings are mapped along these views.';
     $('buildBody').innerHTML = !spots.length
       ? `<div class="empty">No camera spots were found for ${esc(nameOf(target))}, so there is nothing to check. Pick something else above.</div>`
-      : `<p class="build-sum"><b>${kept.length} of ${spots.length}</b> camera spots see ${esc(nameOf(target))} past the buildings.</p>
+      : `<p class="build-sum"><b>${kept.length}</b> camera ${kept.length === 1 ? 'spot sees' : 'spots see'} ${esc(nameOf(target))} past the buildings.${result.tried ? ` ${extra ? `${extra} of them ${extra === 1 ? 'was' : 'were'} found` : 'Nothing better was found'} by checking ${result.tried.toLocaleString('en')} points along the streets within ${formatDistance(result.streets)}.` : ''}</p>
         <div class="list">${cards(kept) || '<div class="empty">Every spot found is blocked. The dropped ones are below, in case one works on site.</div>'}</div>
         ${dropped.length ? `<details class="more build-dropped"><summary>${dropped.length} dropped ${dropped.length === 1 ? 'spot' : 'spots'}</summary><div class="list">${cards(dropped)}</div></details>` : ''}
         <p class="small-print muted">${known} Trees are not included, and buildings missing from OpenStreetMap can't be seen by this check.</p>`;

@@ -13,7 +13,7 @@ import { ideasFor } from '../js/ideas.js';
 import { uniqueSites, classifyMystic, toMysticPlaces, detectAlignments, chanceAlignments, synchronicCandidates, famousLines, rhumbPath, distanceToRhumb, crossTrack, mysticQuery, toWikidataPlaces, mergePlaces, DAMANHUR } from '../js/mystic.js';
 import { areaQuery } from '../js/scan.js';
 import { curve, dayWindows, upcomingWindows, forecastPoints, valuesAt, blockedToward, skyColour, conditions, skylineAngle, sunAtSpot, spotsFrom, rankWindow, planToday, openWater, bandOf, SHOTS } from '../js/today.js';
-import { heightOf, toBuildings, crossing, checkSpot, subjectGrid, othersThan, buildingQuery } from '../js/buildings.js';
+import { heightOf, toBuildings, crossing, checkSpot, openSpots, strips, subjectGrid, othersThan, buildingQuery } from '../js/buildings.js';
 import { ICON_NAMES } from '../js/icons.js';
 
 const rijeka = { lat: 45.3271, lng: 14.4422 };
@@ -871,6 +871,23 @@ test('multipolygon buildings count, and the request stays small near the subject
   assert.equal(look(rel).status, 'blocked');
   assert.ok(crossing(toBuildings([rel], rijeka)[0], plane(cam), plane(rijeka)));
   assert.equal((buildingQuery(tower, [destination(rijeka, 0, 200)], towerGrid).match(/around/g) || []).length, 1);
-  assert.match(buildingQuery(tower, [cam], towerGrid), /->\.b/);
-  assert.doesNotMatch(buildingQuery(tower, [destination(rijeka, 0, 4000)], towerGrid), /->\.b/);
+});
+
+test('buildings are only asked for where the view passes low', () => {
+  // A valley 100 m deep between the camera and the tower.
+  const spot = destination(rijeka, 180, 3000);
+  const valley = p => { const d = distance(p, spot); return d > 400 && d < 2600 ? 0 : 100; };
+  const s = strips([spot], tower, towerGrid, 0, valley);
+  const covered = s.reduce((sum, x) => sum + distance(x.a, x.b), 0);
+  assert.ok(covered > 700 && covered < 1100, `${Math.round(covered)} m`);
+  near(strips([spot], tower, towerGrid, 0, flat).reduce((sum, x) => sum + distance(x.a, x.b), 0), 3000, 60);
+});
+
+test('open views are found on nearby streets, and only where no house is in the way', () => {
+  const band = distanceBand(tower, 'subject');
+  const street = (id, d) => ({ type: 'way', id, tags: { highway: 'footway' }, geometry: [-80, 80].map(e => { const p = destination(destination(rijeka, d > 0 ? 0 : 180, Math.abs(d)), 90, e); return { lat: p.lat, lon: p.lng }; }) });
+  const buildings = toBuildings([boxAt(destination(rijeka, 180, 100), 10, { height: '15', half: 200 })], rijeka);
+  const r = openSpots(tower, [street(1, 100), street(2, -100)], { band, grid: towerGrid, buildings, dem: { elevation: flat }, xy: plane, reach: 300 });
+  assert.ok(r.spots.length >= 1 && r.tried > 15);
+  assert.ok(r.spots.every(s => s.lat > rijeka.lat && s.walls.status === 'clear'));
 });
