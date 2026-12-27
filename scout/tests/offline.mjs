@@ -146,6 +146,19 @@ try {
   check('map tiles drawn offline', await drawn(page) > 0);
   await page.screenshot({ path: `${shots}/off-5-trip-offline.png` });
 
+  await page.click('#tab-plan');
+  await page.waitForSelector('#planList .lineup', { timeout: 20000 });
+  // Every elevation tile the planner asks for must be in the trip, not only the first ones.
+  const plan = await page.evaluate(async () => {
+    const { shot } = window.photoScout.planner.plan;
+    const { loadDEM } = await import('./js/terrain.js');
+    const far = await Promise.all([loadDEM(shot.cam, 12000, { z: 11 }), loadDEM(shot.cam, 35000, { z: 9 })]).then(() => true, e => String(e));
+    return { terrain: shot.terrain, far, frame: !!document.querySelector('#planFrame svg') };
+  });
+  check('the shot planner works offline, with the real skyline', plan.terrain && plan.far === true && plan.frame, JSON.stringify(plan));
+  await page.screenshot({ path: `${shots}/off-6-planner-offline.png` });
+  await page.click('#tab-shoot');
+
   await page.click('#shootList [data-subject="way/101"]');
   await page.waitForSelector('#wiki .wiki', { timeout: 15000 });
   check('history offline', /13th-century/.test(await page.textContent('#wiki')));

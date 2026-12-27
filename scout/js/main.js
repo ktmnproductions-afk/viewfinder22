@@ -19,6 +19,7 @@ import { storiesFor, addMine, removeMine } from './lore.js';
 import { planToday, spotsFrom, forecastPoints, bandOf } from './today.js';
 import { loadDEM } from './terrain.js';
 import { initTrips, savedOn } from './tripsui.js';
+import { createPlanner } from './planui.js';
 import { loadSaved, addSaved, removeSaved, toGPX, download, readHash, writeHash, mapsLink } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -126,7 +127,7 @@ $('mapStyle').addEventListener('change', e => {
 // ---------- Map menu: style and which layers show ----------
 const MAP_LAYERS_KEY = 'scout-map-layers';
 const mapLayersOff = new Set((() => { try { return JSON.parse(localStorage.getItem(MAP_LAYERS_KEY)) || []; } catch { return []; } })());
-const GL_LAYERS = { sun: ['sun-line'], area: ['area-line'], mystic: ['mystic-line'], cameras: ['wedge-fill', 'wedge-line', 'sightline'] };
+const GL_LAYERS = { sun: ['sun-line'], area: ['area-line'], mystic: ['mystic-line'], cameras: ['wedge-fill', 'wedge-line', 'sightline'], plan: ['plan-fill', 'plan-line', 'plan-line-low'] };
 function applyMapLayers() {
   for (const box of document.querySelectorAll('[data-maplayer]')) {
     const id = box.dataset.maplayer;
@@ -164,6 +165,7 @@ function addOverlayLayers() {
   add({ id: 'wedge-line', type: 'line', source: 'wedges', paint: { 'line-color': '#5fb8ff', 'line-width': ['case', ['get', 'active'], 2, 1], 'line-opacity': .8 } });
   add({ id: 'mystic-line', type: 'line', source: 'mystic-lines', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['get', 'active'], 4, 2.2], 'line-opacity': ['case', ['get', 'active'], .95, .7], 'line-dasharray': [3, 1.5] } });
   add({ id: 'sightline', type: 'line', source: 'sightlines', paint: { 'line-color': ['get', 'color'], 'line-width': 2, 'line-dasharray': [1, 1.5] } });
+  planner.addLayers(add);
 }
 
 function setData(id, features) {
@@ -181,7 +183,7 @@ function redrawOverlays() {
   if (!styleLoaded) return;
   setData('area', state.pin ? [circle(state.pin, +$('radius').value)] : []);
   const sunF = [];
-  if (state.pin && state.times) {
+  if (state.pin && state.times && !planner.active()) { // the planner draws its own sun and moon lines
     const len = Math.min(+$('radius').value, 3000);
     const add = (d, color, label) => {
       if (!d) return;
@@ -195,14 +197,15 @@ function redrawOverlays() {
   setData('sun', sunF);
   drawMysticLines();
   drawVantageOverlays();
+  planner.draw();
 }
 
 let activeVantage = 0;
 function drawVantageOverlays(activeIndex = activeVantage) {
   activeVantage = activeIndex;
   if (!styleLoaded) return;
-  const mysticTab = $('tab-mystic')?.getAttribute('aria-selected') === 'true';
-  const list = state.view === 'subject' ? state.vantages : state.view === 'place' && !mysticTab ? state.townVantages : [];
+  const ownLines = ['mystic', 'plan'].some(t => $(`tab-${t}`)?.getAttribute('aria-selected') === 'true');
+  const list = state.view === 'subject' ? state.vantages : state.view === 'place' && !ownLines ? state.townVantages : [];
   const target = state.view === 'subject' ? state.subject : state.pin;
   const wedges = [], lines = [];
   list.forEach((v, i) => {
@@ -214,6 +217,23 @@ function drawVantageOverlays(activeIndex = activeVantage) {
   setData('wedges', wedges);
   setData('sightlines', lines);
 }
+
+// ---------- Shot planner (its own files: planui.js draws it, planner.js does the maths) ----------
+const planner = createPlanner({
+  map, state, esc, toast, setData, mapPadding,
+  mapReady: () => styleLoaded,
+  weatherAt: hourlyAt,
+  redraw: () => redrawOverlays(),
+  setDate: iso => { $('date').value = iso; dateChanged(); },
+  showPlan: () => { selectTab('plan'); show('place'); },
+  backToSubject: () => {
+    const list = state.vantages, s = state.subject;
+    show('subject');
+    if (s) list.forEach((v, i) => state.markers.cameras.push(marker(markerButton('camera', String(i + 1), cameraTitle(v, i)), v, () => focusVantage(i, list, s))));
+  },
+  savedChanged: list => { state.saved = list; renderSavedCount(); },
+});
+window.photoScout.planner = planner;
 
 function marker(el, p, onClick) {
   if (onClick) el.addEventListener('click', ev => { ev.stopPropagation(); onClick(); });
@@ -243,6 +263,7 @@ function show(view) {
   if (view === 'place') renderTownVantageMarkers();
   markTodaySpots();
   drawVantageOverlays();
+  planner.sync();
 }
 
 let toastTimer;
@@ -296,6 +317,7 @@ function renderLight() {
     + `${wind && wind.level !== 'ok' ? ` <span class="${wind.level === 'warn' ? 'warn' : 'bad'}">${esc(wind.text)}</span>` : ''}`
     + `<span class="tz"> · ${esc(state.tz || 'local time')}</span></div>`;
   $('lightStrip').innerHTML = html;
+  planner.timeChanged();
   redrawOverlays();
 }
 
@@ -316,6 +338,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
   clearMarkers('subjects'); clearMarkers('parking'); clearMarkers('cameras');
   resetMystic();
   resetToday();
+  planner.reset();
 
   const radius = +$('radius').value;
   if (zoom) map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), radius <= 1000 ? 15 : radius <= 2000 ? 14 : radius <= 5000 ? 12.5 : 11.5), duration: 600 });
@@ -341,6 +364,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     state.place = r;
     if (!name) $('placeName').textContent = r.town || r.label || 'Dropped pin';
     trips.renderBar();
+    planner.renamed();
   });
   forecast(state.pin, $('date').value, { signal }).then(f => {
     if (signal.aborted || !f) return;
@@ -408,6 +432,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     $('todayBody').innerHTML = `<div class="error">${friendlyError(err)} ${retry}</div>`;
     $('todayBody').querySelector('[data-retry]').onclick = () => setPin(state.pin, { name, zoom: false });
     $('viewsCount').textContent = '!';
+    planner.setPlace(placeTarget(), []);
     $('townViews').innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
     $('townViews').querySelector('[data-retry]').onclick = () => runTownViews(signal);
   });
@@ -523,6 +548,7 @@ function vantageCard(v, i, target) {
       </dl>
       <div class="links">
         <button class="ghost small" type="button" data-show="${i}">Show on map</button>
+        <button class="ghost small" type="button" data-plan-v="${i}">Sun &amp; moon plan</button>
         <a href="${mapsLink(v)}" target="_blank" rel="noopener">Directions</a>
         <button class="ghost small" type="button" data-save-v="${i}">Save spot</button>
       </div>
@@ -713,11 +739,12 @@ async function runVantages(target, mode, container, signal) {
     const res = await findVantages(target, { mode, date: placeNoon(), signal });
     if (signal.aborted) return;
     if (mode === 'subject') state.vantages = res.vantages;
-    else { state.townVantages = res.vantages; $('viewsCount').textContent = res.vantages.length; renderToday(); }
+    else { state.townVantages = res.vantages; $('viewsCount').textContent = res.vantages.length; planner.setPlace(target, res.vantages); renderToday(); }
     renderVantages(res, target, mode, container);
   } catch (err) {
     if (signal.aborted) return;
     if (mode === 'town') {
+      planner.setPlace(target, []);
       $('viewsCount').textContent = '!';
       container.innerHTML = `<div class="error">${friendlyError(err)} <button class="ghost small" data-retry>Try again</button></div>`;
       container.querySelector('[data-retry]').onclick = () => runTownViews(signal);
@@ -730,10 +757,10 @@ async function runVantages(target, mode, container, signal) {
 // Views onto the pinned place are worked out as soon as the area scan is done
 // (one request after the other, so the two never compete for the free map
 // servers' few query slots) and shown on the map as numbered camera pins.
+const placeTarget = () => ({ ...state.pin, name: $('placeName').textContent, kind: 'town', tags: {} });
 function runTownViews(signal) {
   if (!state.pin || signal.aborted) return;
-  const name = $('placeName').textContent;
-  return runVantages({ ...state.pin, name, kind: 'town', tags: {} }, 'town', $('townViews'), signal);
+  return runVantages(placeTarget(), 'town', $('townViews'), signal);
 }
 
 function renderVantages(res, target, mode, container) {
@@ -754,6 +781,8 @@ function renderVantages(res, target, mode, container) {
     b.textContent = 'Saved';
     renderSavedCount();
   }));
+
+  container.querySelectorAll('[data-plan-v]').forEach(b => b.addEventListener('click', () => planner.open(target, list, +b.dataset.planV, { back: mode === 'subject' })));
 
   container.querySelector('.vantage')?.classList.add('active');
   if (mode === 'town') {
@@ -843,7 +872,7 @@ const trips = initTrips({
 });
 
 // ---------- Tabs, filters, search ----------
-const tabs = ['shoot', 'today', 'park', 'views', 'mystic'];
+const tabs = ['shoot', 'today', 'park', 'views', 'plan', 'mystic'];
 function selectTab(name) {
   for (const t of tabs) {
     const on = t === name;
@@ -854,12 +883,14 @@ function selectTab(name) {
   if (name === 'today') renderToday();
   markTodaySpots();
   drawVantageOverlays();
+  planner.sync();
 }
 tabs.forEach((t, i) => {
   $(`tab-${t}`).addEventListener('click', () => {
     if (!state.pin) { toast('Drop a pin on the map or search a place first.'); return; }
     if (state.view !== 'place') { state.subjectCtrl?.abort(); state.vantages = []; show('place'); }
     $('panel').classList.remove('collapsed');
+    if (t === 'plan') planner.home();
     selectTab(t);
     if (t === 'views' && state.townVantages.length) fitToViews(state.townVantages, state.pin);
     if (t === 'mystic' && state.mystic) fitToMystic();
@@ -938,8 +969,9 @@ $('todayNearMe').addEventListener('click', () => {
 });
 
 $('radius').addEventListener('change', () => { if (state.pin) setPin(state.pin, { name: $('placeName').textContent, zoom: true }); });
-$('date').addEventListener('change', () => {
-  if (!state.pin) return;
+$('date').addEventListener('change', dateChanged);
+function dateChanged() {
+  if (!state.pin || !$('date').value) return;
   writeHash({ ...state.pin, radius: +$('radius').value, date: $('date').value });
   forecast(state.pin, $('date').value).then(f => { if (f) { state.hourly = f; state.tz = f.timezone || state.tz; } renderLight(); renderToday(); });
   renderLight();
@@ -948,7 +980,7 @@ $('date').addEventListener('change', () => {
     if (state.today.ready) loadToday(state.ctrl.signal);
     renderToday();
   }
-});
+}
 
 // Only moves the user makes (drag, wheel, pinch) carry an originalEvent.
 map.on('movestart', e => { if (e.originalEvent) state.mapMovedByUser = true; });

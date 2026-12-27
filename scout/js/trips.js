@@ -241,8 +241,9 @@ export async function saveTrip({ pin, radius, name, energy = false, signal, onPr
   };
 
   const saveTerrain = async () => {
-    const list = [...tilesAround(pin, radius + 6300, 12), ...tilesAround(pin, radius + 9300, 11),
-      ...tilesAround(pin, radius + 27000, 10)]; // far hills that hide a low sun, for Shoot today
+    const list = [...tilesAround(pin, radius + 6300, 12), ...tilesAround(pin, radius + 14000, 11),
+      ...tilesAround(pin, radius + 27000, 10), // far hills that hide a low sun, for Shoot today
+      ...tilesAround(pin, radius + 41000, 9)]; // and the skyline behind a camera spot, for the shot planner
     let n = 0, failed = 0;
     await pool(list, async ([z, x, y]) => {
       const url = TILE_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y);
