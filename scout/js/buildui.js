@@ -105,7 +105,8 @@ export function createBuildings(ui) {
       if (ctrl.signal.aborted) return;
       B.busy = false;
       $('buildCount').textContent = '!';
-      $('buildBody').innerHTML = `<div class="error">${ui.friendlyError(err)} <button class="ghost small" type="button" data-retry>Try again</button></div>`;
+      const why = navigator.onLine === false ? 'The building check needs signal: building outlines are not saved with trips yet.' : ui.friendlyError(err);
+      $('buildBody').innerHTML = `<div class="error">${why} <button class="ghost small" type="button" data-retry>Try again</button></div>`;
       $('buildBody').querySelector('[data-retry]').onclick = start;
     }
   }

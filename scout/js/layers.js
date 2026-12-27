@@ -1,6 +1,7 @@
 // Extra photo layers: reflections, leading lines, rooftops and towers to climb,
 // and hidden gems (photogenic places with few existing photos).
 import { fetchJSON } from './api.js';
+import { orSaved, savedAround } from './offline.js';
 import { distance, bearing, compass } from './geo.js';
 
 import { bboxHeader } from './places.js';
@@ -124,7 +125,7 @@ export async function photoDensity(origin, radius, { signal } = {}) {
   const r = Math.max(10, Math.min(10000, Math.round(radius)));
   const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*'
     + `&list=geosearch&gsnamespace=6&gscoord=${origin.lat}|${origin.lng}&gsradius=${r}&gslimit=500`;
-  const data = await fetchJSON(url, { signal, timeout: 12000 });
+  const data = await orSaved(fetchJSON(url, { signal, timeout: 12000 }), async () => (await savedAround(origin, radius))?.pack.photos || null, { signal });
   return (data.query?.geosearch || []).map(g => ({ lat: g.lat, lng: g.lon }));
 }
 

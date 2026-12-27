@@ -1,5 +1,5 @@
 // Photo Scout: user interface and map.
-import { searchPlaces, reverseGeocode, forecast, lightForecast, wikiSummary, commonsNearby } from './api.js';
+import { searchPlaces, reverseGeocode, forecast, lightForecast, wikiSummary, commonsNearby, photoRadius } from './api.js';
 import { KIND_LABEL, FEE_LABEL } from './places.js';
 import { scanArea, farParking, needsFarParking } from './scan.js';
 import { findVantages, fovWedge } from './vantage.js';
@@ -18,6 +18,7 @@ import { verdict } from './linescience.js';
 import { storiesFor, addMine, removeMine } from './lore.js';
 import { planToday, spotsFrom, forecastPoints, bandOf } from './today.js';
 import { loadDEM } from './terrain.js';
+import { initTrips, savedOn } from './tripsui.js';
 import { createPlanner } from './planui.js';
 import { createBuildings } from './buildui.js';
 import { loadSaved, addSaved, removeSaved, toGPX, download, readHash, writeHash, mapsLink } from './store.js';
@@ -84,6 +85,7 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
+map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true }), 'top-right');
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 window.photoScout = { map, state }; // handy for debugging and tests
 
@@ -102,6 +104,7 @@ map.on('style.load', () => {
 });
 function useFallbackStyle(reason) {
   if (state.styleKey === 'satellite') return;
+  if (navigator.onLine === false) { toast('No signal, and the map is not saved on this device yet.'); return; }
   state.styleKey = 'satellite';
   setStyleRadio('satellite');
   map.setStyle(STYLES.satellite);
@@ -113,6 +116,11 @@ function setStyleRadio(key) {
 }
 $('mapStyle').addEventListener('change', e => {
   if (e.target.name !== 'mapStyle') return;
+  if (e.target.value === 'satellite' && navigator.onLine === false) {
+    setStyleRadio(state.styleKey);
+    toast('Satellite needs signal: its provider does not allow saving it.');
+    return;
+  }
   state.styleKey = e.target.value;
   map.setStyle(STYLES[state.styleKey]);
 });
@@ -317,7 +325,7 @@ function renderLight() {
     + slot('Blue hour', t.sunset, t.blueEveningEnd);
   const am = hourlyAt(t.sunrise), pm = hourlyAt(t.sunset);
   const wx = (w, label) => w ? `${label} ${w.cloud ?? '?'}% cloud, ${Math.round(w.wind ?? 0)} km/h${w.rain ? `, ${w.rain}% rain` : ''}` : '';
-  const weather = [wx(am, 'Sunrise'), wx(pm, 'Sunset')].filter(Boolean).join(' · ');
+  const weather = [wx(am, 'Sunrise'), wx(pm, 'Sunset'), state.hourly?.savedAt && (am || pm) ? `forecast saved ${savedOn(state.hourly.savedAt)}` : ''].filter(Boolean).join(' · ');
   const windMax = Math.max(am?.wind ?? -1, pm?.wind ?? -1);
   const wind = windMax >= 0 ? windAdvice(windMax) : null;
   html += `<div class="weather" title="Orange lines on the map show where the sun rises and sets. Times in ${esc(state.tz || 'your time zone')}.">${weather ? esc(weather) : 'Forecast shows for the next 2 weeks.'}`
@@ -361,14 +369,17 @@ async function setPin(p, { name = null, zoom = true } = {}) {
   $('parkCount').textContent = '…';
   $('shootList').innerHTML = '<div class="loading">Looking for things worth photographing…</div>';
   $('parkList').innerHTML = '<div class="loading">Looking for parking…</div>';
+  $('savedNote').hidden = true;
   selectTab('shoot');
   show('place');
   renderLight();
+  trips.renderBar();
 
   reverseGeocode(state.pin, { signal }).then(r => {
     if (signal.aborted || !r) return;
     state.place = r;
     if (!name) $('placeName').textContent = r.town || r.label || 'Dropped pin';
+    trips.renderBar();
     planner.renamed();
     buildings.renamed();
   });
@@ -400,8 +411,12 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     }
   };
   const t0 = performance.now();
-  scanArea(state.pin, radius, { signal, onSlow: slowNote }).then(({ subjects, layerItems, parking }) => {
+  scanArea(state.pin, radius, { signal, onSlow: slowNote }).then(({ subjects, layerItems, parking, saved }) => {
     if (signal.aborted) return;
+    if (saved) {
+      $('savedNote').hidden = false;
+      $('savedNote').textContent = `Sights and parking are from your saved trip ${saved.trip.name}, ${savedOn(saved.trip.savedAt)}.${saved.full ? '' : ' Part of this area is outside it, so some are missing.'}`;
+    }
     state.lastScanMs = Math.round(performance.now() - t0);
     state.subjects = subjects;
     extraItems = layerItems;
@@ -415,7 +430,7 @@ async function setPin(p, { name = null, zoom = true } = {}) {
     photoDensity(state.pin, radius, { signal }).then(photos => {
       if (!signal.aborted && markHiddenGems(state.subjects, photos)) { renderSubjects(); renderToday(); }
     }).catch(() => {});
-    if (needsFarParking(parking)) {
+    if (!saved && needsFarParking(parking)) {
       farParking(state.pin, { signal }).then(list => {
         if (signal.aborted || !list.length) return;
         state.parking = list;
@@ -644,8 +659,7 @@ async function openSubject(s) {
 
   loadLore(s, signal);
 
-  const radius = s.kind === 'peak' || s.kind === 'castle' || s.kind === 'viewpoint' ? 500 : 150;
-  commonsNearby(s, radius, { signal }).then(list => {
+  commonsNearby(s, photoRadius(s.kind), { signal }).then(list => {
     if (signal.aborted) return;
     $('photos').innerHTML = list.length
       ? `<div class="photos">${list.slice(0, 9).map(p => `<a href="${esc(p.page)}" target="_blank" rel="noopener" title="${esc(p.title)}${p.author ? ' by ' + esc(p.author) : ''}${p.licence ? ' (' + esc(p.licence) + ')' : ''}"><img src="${esc(p.thumb)}" alt="${esc(p.title)}" loading="lazy"></a>`).join('')}</div><p class="small-print muted">Geotagged photos from Wikimedia Commons. Tap one for its author and licence.</p>`
@@ -852,7 +866,7 @@ function renderSaved() {
   $('exportGpx').disabled = !state.saved.length;
 }
 let viewBeforeSaved = 'intro';
-$('savedBtn').addEventListener('click', () => { if (state.view !== 'saved') viewBeforeSaved = state.view; renderSaved(); show('saved'); });
+$('savedBtn').addEventListener('click', () => { if (state.view !== 'saved') viewBeforeSaved = state.view; renderSaved(); trips.renderList(); show('saved'); });
 $('savedBack').addEventListener('click', () => show(viewBeforeSaved));
 $('exportGpx').addEventListener('click', () => download('photo-scout-spots.gpx', toGPX(state.saved)));
 $('savePlace').addEventListener('click', () => {
@@ -864,6 +878,16 @@ $('savePlace').addEventListener('click', () => {
 });
 $('sharePlace').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(location.href); toast('Link copied.'); } catch { toast(location.href); }
+});
+
+// ---------- Offline trips ----------
+const trips = initTrips({
+  map, state, toast,
+  openTrip: t => {
+    if (!t) return;
+    $('radius').value = String(t.radius);
+    setPin({ lat: t.lat, lng: t.lng }, { name: t.name });
+  },
 });
 
 // ---------- Tabs, filters, search ----------

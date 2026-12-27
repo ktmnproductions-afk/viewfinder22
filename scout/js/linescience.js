@@ -17,6 +17,7 @@
 //    random points do. Faults are the one physical thing energy-line writers
 //    point to (e.g. the "tectonic strain" idea of Persinger and Devereux)
 //    that is mapped and testable.
+import { recorderFor, savedJSON } from './offline.js';
 import { distance, bearing, destination, EARTH_RADIUS } from './geo.js';
 import { detectAlignments, crossTrack, DAMANHUR } from './mystic.js';
 
@@ -200,10 +201,16 @@ export function faultProximityTest(sites, faults, origin, radius, { trials = 200
 export async function loadFaults(origin, radius, { signal, base = new URL('../data/faults/', import.meta.url) } = {}) {
   const keep = radius * 4;
   const lists = await Promise.all(faultTiles(origin, keep).map(async t => {
-    const res = await fetch(new URL(`${t}.json`, base), { signal });
-    if (res.status === 404) return [];
+    const url = new URL(`${t}.json`, base).href;
+    const keep = async list => { await recorderFor(signal)?.json(url, list); return list; };
+    const res = await fetch(url, { signal }).catch(async err => {
+      const saved = await savedJSON(url);
+      if (!saved) throw err;
+      return { ok: true, json: () => saved };
+    });
+    if (res.status === 404) return keep([]);
     if (!res.ok) throw new Error(`faults ${res.status}`);
-    return res.json();
+    return keep(await res.json());
   }));
   const seen = new Set();
   const out = [];

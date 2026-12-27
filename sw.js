@@ -10,9 +10,11 @@ self.addEventListener("install", event => {
 });
 
 self.addEventListener("activate", event => {
+  // Only this app's own old caches. Every app on this site shares one cache store, and
+  // deleting the rest would wipe the offline trips saved in scout/.
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))))
+      .then(keys => Promise.all(keys.filter(key => key.startsWith("photo-scout-shell-") && key !== CACHE_NAME).map(key => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -23,7 +25,7 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   // Never intercept map tiles, geographic APIs, reference photography or image-generation services.
   if (url.origin !== self.location.origin) return;
-  // Photo Scout v2 in scout/ is a separate app that manages its own files: always go to the network.
+  // Photo Scout v2 in scout/ is a separate app with its own worker (scout/sw.js): always go to the network.
   if (url.pathname.includes("/scout/")) return;
 
   if (request.mode === "navigate") {

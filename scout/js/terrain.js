@@ -7,6 +7,7 @@
 // that Kastav can be seen from across the valley in Viskovo, and not from the
 // far side of the next ridge.
 import { EARTH_RADIUS, destination, distance } from './geo.js';
+import { savedResponse } from './offline.js';
 
 export const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 const EFFECTIVE_RADIUS = EARTH_RADIUS * 4 / 3; // standard refraction
@@ -15,7 +16,11 @@ const TILE = 256;
 const tileCache = new Map();
 
 async function browserTile(url, signal) {
-  const res = await fetch(url, { signal, mode: 'cors' });
+  const res = await fetch(url, { signal, mode: 'cors' }).catch(async err => {
+    const saved = signal?.aborted ? null : await savedResponse(url);
+    if (saved) return saved;
+    throw err;
+  });
   if (!res.ok) throw new Error(`Terrain tile HTTP ${res.status}`);
   const bmp = await createImageBitmap(await res.blob());
   const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TILE, TILE) : Object.assign(document.createElement('canvas'), { width: TILE, height: TILE });
@@ -47,15 +52,32 @@ function latToY(lat, z) {
 /** Zoom 12 is ~27 m a pixel at 45°, zoom 11 ~55 m: plenty for hills and valleys. */
 export function zoomFor(radius) { return radius > 5000 ? 11 : 12; }
 
+/** Tile range covering `radius` metres around a point. */
+function tileRange(center, radius, z) {
+  const n = destination(center, 0, radius), s = destination(center, 180, radius);
+  const e = destination(center, 90, radius), w = destination(center, 270, radius);
+  return {
+    x0: Math.floor(lngToX(w.lng, z)), x1: Math.floor(lngToX(e.lng, z)),
+    y0: Math.floor(latToY(n.lat, z)), y1: Math.floor(latToY(s.lat, z)),
+  };
+}
+/** [z, x, y] of every tile covering `radius` metres around a point, nearest first. */
+export function tilesAround(center, radius, z) {
+  const { x0, x1, y0, y1 } = tileRange(center, radius, z);
+  const n = 2 ** z, cx = lngToX(center.lng, z) - 0.5, cy = latToY(center.lat, z) - 0.5;
+  const out = [];
+  for (let x = x0; x <= x1; x++) for (let y = Math.max(0, y0); y <= Math.min(n - 1, y1); y++) out.push([z, ((x % n) + n) % n, y, Math.hypot(x - cx, y - cy)]);
+  out.sort((a, b) => a[3] - b[3]);
+  const seen = new Set();
+  return out.map(t => t.slice(0, 3)).filter(t => !seen.has(t.join()) && seen.add(t.join()));
+}
+
 /**
  * Load the terrain within `radius` metres of `center`.
  * Returns { elevation(p), z } where elevation is bilinear, or NaN off the map.
  */
 export async function loadDEM(center, radius, { signal, z = zoomFor(radius) } = {}) {
-  const n = destination(center, 0, radius), s = destination(center, 180, radius);
-  const e = destination(center, 90, radius), w = destination(center, 270, radius);
-  const x0 = Math.floor(lngToX(w.lng, z)), x1 = Math.floor(lngToX(e.lng, z));
-  const y0 = Math.floor(latToY(n.lat, z)), y1 = Math.floor(latToY(s.lat, z));
+  const { x0, x1, y0, y1 } = tileRange(center, radius, z);
   const tiles = new Map();
   const jobs = [];
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {

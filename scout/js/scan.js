@@ -8,6 +8,8 @@
 import { overpass } from './api.js';
 import { bboxOf, SUBJECT_FILTERS, toSubjects, toParking, parkingQuery } from './places.js';
 import { LAYER_FILTERS, toLayerItems } from './layers.js';
+import { orSaved, savedAround, isFresh } from './offline.js';
+import { distance } from './geo.js';
 
 export const PARKING_RADIUS = 1500;
 export const PARKING_FAR_RADIUS = 4000;
@@ -90,6 +92,31 @@ export function splitParts(elements) {
  * car parks close by.
  */
 export async function scanArea(origin, radius, { signal, onSlow } = {}) {
+  // Inside a saved trip the answer is already here: use it at once, signal or not.
+  const saved = await savedScan(origin, radius);
+  if (saved?.saved.full && isFresh(saved.saved.trip)) return saved;
+  return orSaved(liveScan(origin, radius, { signal, onSlow }), () => saved, { signal, patience: 8000 });
+}
+
+const centreOf = el => Number.isFinite(el.lat) ? el : el.center || el.geometry?.[0];
+/** The same result worked out from a saved trip, for any pin inside it, or null. */
+export async function savedScan(origin, radius) {
+  const s = await savedAround(origin, radius);
+  if (!s) return null;
+  const within = (list, r) => list.filter(el => { const c = centreOf(el); return c && distance(origin, { lat: c.lat, lng: c.lon }) <= r + 3000; });
+  const { parts } = s.pack;
+  const lr = Math.min(radius, LAYER_MAX_RADIUS);
+  const parkingAll = toParking(within(parts.parking, PARKING_FAR_RADIUS), origin);
+  const near = parkingAll.filter(p => p.distance <= PARKING_RADIUS);
+  return {
+    subjects: toSubjects(within(parts.subjects, radius), origin).filter(x => x.distance <= radius * 1.05),
+    layerItems: toLayerItems(within(parts.layers, lr), origin).filter(x => x.distance <= lr * 1.05),
+    parking: needsFarParking(near) ? parkingAll.filter(p => p.distance <= PARKING_FAR_RADIUS) : near,
+    saved: { trip: s.trip, full: s.full },
+  };
+}
+
+async function liveScan(origin, radius, { signal, onSlow } = {}) {
   const data = await overpass(areaQuery(origin, radius), { signal, onSlow, near: origin });
   const parts = splitParts(data.elements);
   if (!parts.complete) throw new Error('incomplete reply from the map data service');

@@ -7,13 +7,15 @@
   <meta name="description" content="Pin any place in the world. Photo Scout finds free parking, things worth photographing, and the spots to shoot them from with your Canon R50 and 18–150 mm lens.">
   <meta name="theme-color" content="#f6f3ec">
   <link rel="icon" href="../app-icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <link rel="preconnect" href="https://overpass-api.de" crossorigin>
   <link rel="preconnect" href="https://maps.mail.ru" crossorigin>
   <link rel="preconnect" href="https://photon.komoot.io" crossorigin>
-  <meta name="scout-build" content="202612271004">
-  <link rel="stylesheet" href="vendor/maplibre-gl.css?v=202612271004">
-  <link rel="stylesheet" href="styles.css?v=202612271004">
+  <meta name="scout-build" content="202612271006">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css?v=202612271006">
+  <link rel="stylesheet" href="styles.css?v=202612271006">
 </head>
 <body>
   <div id="map" aria-label="Map. Click or tap anywhere to drop a pin."></div>
@@ -85,12 +87,17 @@
         </div>
       </header>
 
+      <p class="net-bar" id="netBar" role="status" hidden></p>
       <div class="scroll" id="scroll">
         <section id="introView" class="view">
           <p class="kicker">Photo Scout</p>
           <h2 class="hero-title">Find the shot before you leave home.</h2>
           <p class="lede">Tap anywhere on the map or search a place. You get what's worth shooting, where to stand, the light, and where to park.</p>
           <button id="todayNearMe" class="primary wide" type="button">Shoot today near me</button>
+          <div id="introTrips" hidden>
+            <h3>Your offline trips</h3>
+            <div id="introTripList" class="list"></div>
+          </div>
           <div class="features">
             <div class="feature"><span class="feature-ic" data-icon="camera"></span><div><b>Shoot</b><span>Statues, churches, castles and viewpoints, ranked by how photogenic they are.</span></div></div>
             <div class="feature"><span class="feature-ic" data-icon="pin"></span><div><b>Stand here</b><span>Camera spots with a clear sightline and the focal length for your 18–150 mm.</span></div></div>
@@ -117,6 +124,8 @@
             </div>
           </div>
           <div id="lightStrip" class="light-strip" aria-live="polite"></div>
+          <div id="tripBar" class="trip-bar"></div>
+          <p id="savedNote" class="hint" hidden></p>
 
           <button id="todayTeaser" class="item today-teaser" type="button" hidden></button>
 
@@ -166,7 +175,10 @@
 
         <section id="savedView" class="view" hidden>
           <button id="savedBack" class="back" type="button">← Back</button>
-          <h2>Saved spots</h2>
+          <h2>Offline trips</h2>
+          <p class="muted">These open without signal: map, sights, parking, camera spots, forecast and history. Satellite view needs signal.</p>
+          <div id="tripList" class="list"></div>
+          <h2 class="saved-second">Saved spots</h2>
           <p class="muted">Kept in this browser. Export them as GPX for your phone's maps app.</p>
           <div class="row">
             <button id="exportGpx" class="primary" type="button">Export GPX</button>
@@ -192,6 +204,8 @@
     // leaves this folder alone) and reload once when it takes over, so the newest files load.
     if (navigator.serviceWorker && navigator.serviceWorker.controller) {
       navigator.serviceWorker.addEventListener('controllerchange', () => {
+        // This app's own worker (sw.js here) taking over is no reason to reload.
+        if (/\/scout\/sw\.js/.test(navigator.serviceWorker.controller?.scriptURL || '')) return;
         if (sessionStorage.getItem('scout-sw-reload')) return;
         sessionStorage.setItem('scout-sw-reload', '1');
         location.reload();
@@ -199,39 +213,42 @@
       navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
     }
   </script>
-  <script src="vendor/maplibre-gl.js?v=202612271004"></script>
+  <script src="vendor/maplibre-gl.js?v=202612271006"></script>
   <!-- Every file carries the build version, so a browser never mixes a new page with old cached
        styles or scripts (GitHub Pages lets browsers keep files for 10 minutes). After any change in
        scout/, run: node scout/tools/bump-build.mjs  (the unit tests and CI check it). -->
   <script type="importmap">
     {
       "imports": {
-        "./js/api.js": "./js/api.js?v=202612271004",
-        "./js/buildings.js": "./js/buildings.js?v=202612271004",
-        "./js/buildui.js": "./js/buildui.js?v=202612271004",
-        "./js/geo.js": "./js/geo.js?v=202612271004",
-        "./js/icons.js": "./js/icons.js?v=202612271004",
-        "./js/ideas.js": "./js/ideas.js?v=202612271004",
-        "./js/layers.js": "./js/layers.js?v=202612271004",
-        "./js/linescience.js": "./js/linescience.js?v=202612271004",
-        "./js/longexposure.js": "./js/longexposure.js?v=202612271004",
-        "./js/lore.js": "./js/lore.js?v=202612271004",
-        "./js/main.js": "./js/main.js?v=202612271004",
-        "./js/mystic.js": "./js/mystic.js?v=202612271004",
-        "./js/optics.js": "./js/optics.js?v=202612271004",
-        "./js/places.js": "./js/places.js?v=202612271004",
-        "./js/planner.js": "./js/planner.js?v=202612271004",
-        "./js/planui.js": "./js/planui.js?v=202612271004",
-        "./js/scan.js": "./js/scan.js?v=202612271004",
-        "./js/sky.js": "./js/sky.js?v=202612271004",
-        "./js/store.js": "./js/store.js?v=202612271004",
-        "./js/sun.js": "./js/sun.js?v=202612271004",
-        "./js/terrain.js": "./js/terrain.js?v=202612271004",
-        "./js/today.js": "./js/today.js?v=202612271004",
-        "./js/vantage.js": "./js/vantage.js?v=202612271004"
+        "./js/api.js": "./js/api.js?v=202612271006",
+        "./js/buildings.js": "./js/buildings.js?v=202612271006",
+        "./js/buildui.js": "./js/buildui.js?v=202612271006",
+        "./js/geo.js": "./js/geo.js?v=202612271006",
+        "./js/icons.js": "./js/icons.js?v=202612271006",
+        "./js/ideas.js": "./js/ideas.js?v=202612271006",
+        "./js/layers.js": "./js/layers.js?v=202612271006",
+        "./js/linescience.js": "./js/linescience.js?v=202612271006",
+        "./js/longexposure.js": "./js/longexposure.js?v=202612271006",
+        "./js/lore.js": "./js/lore.js?v=202612271006",
+        "./js/main.js": "./js/main.js?v=202612271006",
+        "./js/mystic.js": "./js/mystic.js?v=202612271006",
+        "./js/offline.js": "./js/offline.js?v=202612271006",
+        "./js/optics.js": "./js/optics.js?v=202612271006",
+        "./js/places.js": "./js/places.js?v=202612271006",
+        "./js/planner.js": "./js/planner.js?v=202612271006",
+        "./js/planui.js": "./js/planui.js?v=202612271006",
+        "./js/scan.js": "./js/scan.js?v=202612271006",
+        "./js/sky.js": "./js/sky.js?v=202612271006",
+        "./js/store.js": "./js/store.js?v=202612271006",
+        "./js/sun.js": "./js/sun.js?v=202612271006",
+        "./js/terrain.js": "./js/terrain.js?v=202612271006",
+        "./js/today.js": "./js/today.js?v=202612271006",
+        "./js/trips.js": "./js/trips.js?v=202612271006",
+        "./js/tripsui.js": "./js/tripsui.js?v=202612271006",
+        "./js/vantage.js": "./js/vantage.js?v=202612271006"
       }
     }
   </script>
-  <script type="module" src="js/main.js?v=202612271004"></script>
+  <script type="module" src="js/main.js?v=202612271006"></script>
 </body>
 </html>
