@@ -245,7 +245,17 @@ export const SHOTS = [
 ];
 
 /** The spot type used for matching: a pier is a leading line and a water spot. */
-const suitOf = (shot, spot) => Math.max(shot.suits[spot.kind] || 0, spot.water ? shot.suits.pier || 0 : 0);
+const suitOf = (shot, spot) => Math.max(shot.suits[spot.kind] || 0, spot.water ? shot.suits.pier || 0 : 0) * (spot.open ?? 1);
+
+// Cisterns, tanks and reservoirs are mapped as water, but are often covered,
+// fenced or tiny: they must not win a mirror reflection from a real pond.
+const CISTERN = /\b(cistern|cisterna|citerne|zisterne|sterna|gusterna|gustirna|reservoir|vodosprema)\b/i;
+export function openWater(s) {
+  if (s.kind !== 'water') return 1;
+  const t = s.tags || {};
+  if (CISTERN.test(` ${t.name || ''} `.replace(/š/gi, 's')) || t.covered === 'yes' || t.water === 'basin' || (t.water === 'reservoir' && !t.name)) return 0.4;
+  return known(s.size) && s.size < 20 ? 0.5 : 1;
+}
 
 // ---------- Hills between the spot and the sun ----------
 
@@ -284,7 +294,7 @@ export function spotsFrom(subjects, views, pin, placeName) {
   const out = [];
   for (const s of subjects) {
     if (s.tags?.access === 'private' || s.tags?.access === 'no' || s.climbable === false) continue;
-    out.push({ id: s.id, type: 'subject', kind: s.kind, category: s.category, name: s.name, lat: s.lat, lng: s.lng, distance: s.distance, bearing: s.bearing, quality: clamp(s.score / 75) * (s.tags?.name ? 1 : 0.4), gem: !!s.layers?.includes('gem'), water: s.kind === 'lines' && !!s.layers?.includes('long'), lineBearing: s.lineBearing, ref: s });
+    out.push({ id: s.id, type: 'subject', kind: s.kind, category: s.category, name: s.name, lat: s.lat, lng: s.lng, distance: s.distance, bearing: s.bearing, quality: clamp(s.score / 75) * (s.tags?.name ? 1 : 0.4), gem: !!s.layers?.includes('gem'), open: openWater(s), water: s.kind === 'lines' && !!s.layers?.includes('long'), lineBearing: s.lineBearing, ref: s });
   }
   views.forEach((v, i) => {
     if (v.los?.status === 'blocked') return;

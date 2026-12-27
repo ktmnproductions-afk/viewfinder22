@@ -12,7 +12,7 @@ import { toLayerItems, straightness, markHiddenGems } from '../js/layers.js';
 import { ideasFor } from '../js/ideas.js';
 import { uniqueSites, classifyMystic, toMysticPlaces, detectAlignments, chanceAlignments, synchronicCandidates, famousLines, rhumbPath, distanceToRhumb, crossTrack, mysticQuery, toWikidataPlaces, mergePlaces, DAMANHUR } from '../js/mystic.js';
 import { areaQuery } from '../js/scan.js';
-import { curve, dayWindows, upcomingWindows, forecastPoints, valuesAt, blockedToward, skyColour, conditions, skylineAngle, sunAtSpot, spotsFrom, rankWindow, planToday, bandOf, SHOTS } from '../js/today.js';
+import { curve, dayWindows, upcomingWindows, forecastPoints, valuesAt, blockedToward, skyColour, conditions, skylineAngle, sunAtSpot, spotsFrom, rankWindow, planToday, openWater, bandOf, SHOTS } from '../js/today.js';
 import { ICON_NAMES } from '../js/icons.js';
 
 const rijeka = { lat: 45.3271, lng: 14.4422 };
@@ -647,6 +647,16 @@ test('today: the weather decides what comes first', () => {
   assert.ok(storm.list.some(x => x.notes.some(n => n.type === 'rain')));
   assert.ok(!find(storm, 'castle') || find(storm, 'castle').notes.some(n => n.type === 'gust'));
   for (const r of [good, blocked, storm]) for (const x of r.list) assert.ok(x.score >= 0 && x.score <= 100 && x.why.every(w => !/NaN|null|undefined/.test(w)));
+});
+
+test('today: cisterns and tanks do not count as open water', () => {
+  const w = (tags, size = 60) => openWater({ kind: 'water', tags, size });
+  assert.equal(w({ name: 'Mill pond', water: 'pond' }), 1);
+  assert.equal(w({ name: 'Šterna' }), 0.4);
+  assert.equal(w({ water: 'reservoir' }), 0.4);
+  assert.equal(w({ name: 'Lokvarsko jezero', water: 'reservoir' }), 1);
+  assert.equal(w({ name: 'Lokva' }, 12), 0.5);
+  assert.equal(openWater({ kind: 'castle', tags: {} }), 1);
 });
 
 test('today: missing forecast fields and no forecast at all still rank', () => {
