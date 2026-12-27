@@ -8,11 +8,12 @@
 // 4. Check the line of sight over the terrain (Copernicus 90 m DEM).
 // 5. Score by access, sightline, focal length, height and light, and keep a
 //    few well-spread positions.
-import { overpass, elevations } from './api.js';
+import { overpass, savedOverpass, elevations } from './api.js';
 import { distance, bearing, destination, interpolate, closestOnLine, angleDiff, compass } from './geo.js';
 import { CAMERA, distanceFor, lensAdvice, subjectSize } from './optics.js';
 import { sunTimes, sunPosition, lightingFor } from './sun.js';
 import { loadDEM, viewshed, sightline } from './terrain.js';
+import { orSaved, savedWalk, recorderFor } from './offline.js';
 
 const WALKABLE = 'footway|path|pedestrian|steps|track|living_street|residential|unclassified|tertiary|secondary|primary|service|cycleway|bridleway';
 const EFFECTIVE_RADIUS = 6371008.8 * 4 / 3; // standard refraction
@@ -57,6 +58,34 @@ export function samplePoints(target, band) {
     for (let b = 0; b < 360; b += 22.5) pts.push({ ...destination(target, b, r), ring: r, snap });
   }
   return pts;
+}
+
+/** Everything a person could stand on in a box, for keeping with a trip. */
+export function walkQuery(bbox) {
+  return `[out:json][timeout:25];
+(
+  way(${bbox})[highway~"^(${WALKABLE})$"][access!~"^(private|no)$"];
+  way(${bbox})[man_made=pier];
+  nwr(${bbox})[tourism=viewpoint];
+  node(${bbox})[natural=peak];
+  node(${bbox})[place~"^(${Object.keys(PLACE_RANK).join('|')})$"][name];
+);
+out geom qt;`;
+}
+
+/** Paths and viewpoints near a target: from a saved trip that covers it, else live. */
+async function walkable(query, target, reach, { signal }) {
+  const saved = recorderFor(signal) ? null : await savedWalk(target, reach);
+  if (saved?.full) return saved;
+  // The exact reply kept with the trip beats paths that cover only part of the search.
+  return orSaved(overpass(query, { signal, near: target }), async () => await savedOverpass(query) || saved, { signal, patience: 8000 });
+}
+
+/** Heights from the terrain tiles, for when the elevation service can't be reached. */
+async function tileElevations(pts, { signal }) {
+  const dem = await loadDEM(pts[0], Math.max(...pts.map(p => distance(pts[0], p))) + 50, { signal, z: 12 });
+  const out = pts.map(p => dem.elevation(p));
+  return out.every(Number.isFinite) ? out : null;
 }
 
 export function vantageQuery(target, band, samples, { strategy = 'set' } = {}) {
@@ -196,7 +225,8 @@ export async function findVantages(target, { mode = 'subject', date = null, sign
   // for wide town views separate searches were quicker (3.1 s vs 4.2 s).
   strategy ||= band.far <= 2000 ? 'set' : 'filters';
   const samples = samplePoints(target, band);
-  const data = await overpass(vantageQuery(target, band, samples, { strategy }), { signal, near: target });
+  const reach = Math.max(...samples.map(s => distance(target, s) + s.snap));
+  const data = await walkable(vantageQuery(target, band, samples, { strategy }), target, reach, { signal });
   let spots = candidatesFrom(data.elements, target, band, samples);
   spots = spots.slice(0, 40);
 
@@ -208,7 +238,7 @@ export async function findVantages(target, { mode = 'subject', date = null, sign
     return start;
   });
   let elev = null;
-  try { elev = await elevations(pts, { signal }); } catch (err) { if (signal?.aborted) throw err; }
+  try { elev = await orSaved(elevations(pts, { signal }), () => tileElevations(pts, { signal }), { signal }); } catch (err) { if (signal?.aborted) throw err; }
 
   const targetElev = elev ? elev[0] : null;
   const aim = aimHeight(target, band, mode);
@@ -347,7 +377,7 @@ async function findWideViews(target, band, { mode, date, signal, max }) {
 
   let elements = [];
   try {
-    const data = await overpass(wideQuery(target, cells, maxDist), { signal, near: target });
+    const data = await walkable(wideQuery(target, cells, maxDist), target, maxDist, { signal });
     elements = data.elements || [];
   } catch (err) {
     if (signal?.aborted) throw err;

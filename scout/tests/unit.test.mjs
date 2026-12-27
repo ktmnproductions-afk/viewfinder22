@@ -698,6 +698,50 @@ test('today: a view must look the right way, and every photo has an icon', () =>
   for (const s of SHOTS) assert.ok(ICON_NAMES.includes(s.icon), s.icon);
 });
 
+// ---------- Offline trips ----------
+import { mapTiles, glyphRanges, boxes, tileKey, fontStacks, shellFiles, MAX_TILES } from '../js/trips.js';
+import { packWalk, unpackWalk } from '../js/offline.js';
+import { readFileSync as readOffline } from 'node:fs';
+
+test('offline: a 10 km trip stays far below OpenFreeMap’s 3,000-tile limit, even far north', () => {
+  for (const p of [rijeka, { lat: 69.6, lng: 18.9 }, { lat: 0, lng: 179.99 }]) {
+    const tiles = mapTiles(p, 10000);
+    assert.ok(tiles.length < MAX_TILES * 0.8, `${tiles.length} tiles`);
+    assert.equal(new Set(tiles.map(t => t.join('/'))).size, tiles.length, 'no tile twice');
+    for (const [z, x, y] of tiles) assert.ok(x >= 0 && y >= 0 && x < 2 ** z && y < 2 ** z);
+  }
+  assert.deepEqual(mapTiles(rijeka, 2000)[0], [0, 0, 0]);
+  assert.ok(mapTiles(rijeka, 2000).some(t => t.join('/') === '14/8849/5872'), 'the pin’s own street-level tile');
+});
+
+test('offline: the worker and the page agree on where a tile is kept', () => {
+  const src = readOffline(new URL('../sw.js', import.meta.url), 'utf8').match(/function tileKey[^\n]+/)[0];
+  const swKey = new Function(`${src}; return tileKey;`)();
+  for (const u of ['https://tiles.openfreemap.org/planet/20261217_001001_pt/14/8849/5856.pbf', 'https://tiles.openfreemap.org/planet', 'https://tiles.openfreemap.org/natural_earth/ne2sr/3/4/2.png']) assert.equal(swKey(u), tileKey(u));
+  assert.equal(tileKey('https://tiles.openfreemap.org/planet/20261217_001001_pt/14/8849/5856.pbf'), tileKey('https://tiles.openfreemap.org/planet/20270101_001001_pt/14/8849/5856.pbf'));
+});
+
+test('offline: letters for local names, fonts in styles, boxes and compact paths', () => {
+  const r = glyphRanges(['Žudika', 'مسجد', '東京']);
+  assert.ok(r.includes('256-511') && r.includes('1536-1791') && !r.some(x => x.startsWith('26368')));
+  assert.deepEqual(fontStacks(['Noto Sans Regular']), ['Noto Sans Regular']);
+  assert.deepEqual(fontStacks(['case', ['==', 1, 1], ['literal', ['Noto Sans Bold']], ['literal', ['Noto Sans Italic']]]), ['Noto Sans Bold', 'Noto Sans Italic']);
+  assert.equal(boxes(rijeka, 3000).length, 4);
+  const way = { type: 'way', id: 1, tags: { highway: 'path', name: 'Put', surface: 'gravel' }, geometry: [{ lat: 45.327123, lon: 14.442212 }, { lat: 45.32801, lon: 14.44199 }] };
+  const [back, node, ...none] = unpackWalk(packWalk([way, way, { type: 'node', id: 1, lat: -33.5, lon: -70.25, tags: { place: 'village', name: 'X' } }]));
+  assert.equal(none.length, 0);
+  assert.deepEqual(back.tags, { highway: 'path', name: 'Put' });
+  near(back.geometry[1].lat, 45.32801, 1e-9);
+  near(node.lon, -70.25, 1e-9);
+});
+
+test('offline: the saved app is one complete build', () => {
+  const html = readOffline(new URL('../index.html', import.meta.url), 'utf8');
+  const files = shellFiles(html);
+  for (const f of ['styles.css', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'js/main.js', 'js/trips.js', 'js/offline.js']) assert.ok(files.some(x => x.startsWith(`${f}?v=`)), f);
+  assert.equal(new Set(files.map(f => f.split('?v=')[1])).size, 1);
+});
+
 // ---------- Shot planner ----------
 import { sunAt, moonAt, coreAt, phaseName } from '../js/sky.js';
 import { zonedTime, zonedParts, addDays, buildShot, buildSkyline, skylineAt, skyTrack, findLineups, dayEvents, standSpot, frame, discShare, toICS, reach, describePosition } from '../js/planner.js';

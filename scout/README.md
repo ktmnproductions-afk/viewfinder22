@@ -13,6 +13,7 @@ A browser app for planning photographs anywhere in the world. Drop a pin, and it
 - **Photo ideas** with composition and R50 settings, plus an ND filter exposure calculator.
 - **Energy & myth** (loads only when you ask): holy wells, standing stones, burial mounds, shrines, sacred trees, folklore place names (Perun, fairies, witches), odd places and claimed energy places from OpenStreetMap and Wikidata, each with its own icon and labelled traditional, claimed or computed. Lines: ley-style alignments worked out from the area's old sites (with a chance baseline from random points), candidate Damanhur synchronic lines (great circles from the Hall of Spheres through the most sacred sites near you), and famous claimed lines such as Saint Michael's line. On top come **legends and witch lore**: hand-written local stories with sources (Kastav's 1716 witch trial at Žudika, Lokvina, Crekvina, Šparožna jama, Rijeka's Stara vrata, the Trsat stairs, St Vitus, Trsat, Opatija's 1881 vampire and more) and legends found in Wikipedia articles of the area.
 - **Legends & folklore on every place card**: the hand-written local story, the legend sentences of the place's own Wikipedia articles (English plus the local languages) and of articles about spots right next to it, and your own notes, kept on this device.
+- **Offline trips:** "Save for offline" on a place keeps the area on the device: map (three styles), terrain, sights, parking, paths, a 16-day forecast, and history, legends and photos for the 20 best subjects. Without signal the app opens, finds sights and parking for any pin in the area, searches it, and works out camera spots. Satellite view needs signal, because Esri's terms don't allow storing it.
 - **Saved spots** on the device, GPX export and shareable links.
 
 Open it at `/scout/` on the GitHub Pages site, or run it locally:
@@ -45,7 +46,18 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 | `js/lore.js` | Legends & folklore: hand-written local stories with sources, Wikipedia legend search (nearcoord) and sentence picking, your own notes |
 | `js/mystic.js` | Energy & myth layer: its own Overpass and Wikidata requests, place classification, ley-style alignment search, great-circle maths, synchronic candidates, famous lines |
 | `js/store.js` | Saved spots, GPX, URL hash |
+| `js/offline.js` | Reads saved trips; decides between the network and a saved copy |
+| `js/trips.js` | Saves, updates, checks and removes trips, and the offline copy of the app |
+| `js/tripsui.js` | Save bar, trip list, no-signal notice |
+| `sw.js` | Service worker: opens the app without signal and feeds saved tiles to the map |
 | `js/main.js` | Map and interface |
+
+## Offline rules worth keeping
+
+- **Never serve an old version of the app when the network answers.** `sw.js` is network-first for the app's own files; the stored copy is one complete build and is used only when the network fails or takes over 4 seconds.
+- **OpenFreeMap's terms** ([tos](https://openfreemap.org/tos/)): an offline download is at most 3,000 tiles and 50 MB, at most 4 requests at once, and started by the user. Don't save or update map tiles automatically.
+- All apps on this site share one cache store. A worker must only delete caches with its own prefix (the root `sw.js` once deleted everything).
+- iPhones clear a website's storage after about a week without use unless the app is on the Home Screen. The app checks that trips are whole at start and says so when they aren't.
 
 ## Limits to know
 
@@ -61,6 +73,7 @@ There is no build step. The app is plain ES modules in `js/`, with MapLibre GL J
 npm install --no-save playwright-core@1
 node --test scout/tests/unit.test.mjs
 CHROME_PATH=/path/to/chrome node scout/tests/e2e.mjs   # all services replaced by fixtures
+CHROME_PATH=/path/to/chrome node scout/tests/offline.mjs   # saves a trip, then runs with every server off
 CHROME_PATH=/path/to/chrome node scout/tests/live.mjs 45.3271 14.4422   # real services
 ```
 
