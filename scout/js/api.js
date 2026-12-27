@@ -1,5 +1,6 @@
 // Network access to the free open-data services Photo Scout uses.
 // Every call has a deadline, and Overpass falls back across public mirrors.
+import { orSaved, savedJSON, savedSearch, savedPlaceName, savedForecast, savedLight, recorderFor } from './offline.js';
 
 // Public Overpass servers that answer browsers (checked Dec 2026). The old
 // overpass.kumi.systems is the same server as private.coffee, and overpass.osm.jp
@@ -30,7 +31,18 @@ export function dreselFor(p) {
 
 const cache = new Map();
 
-export async function fetchJSON(url, { timeout = 15000, init = {}, signal } = {}) {
+/**
+ * GET (or POST) and parse JSON. Inside a saved trip, a stored copy of the same
+ * reply stands in when there is no signal or almost none.
+ */
+export function fetchJSON(url, opts = {}) {
+  const rec = recorderFor(opts.signal);
+  const live = fetchLive(url, opts);
+  if (rec) return live.then(async data => { await rec.json(url, data); return data; });
+  return orSaved(live, () => savedJSON(url), { signal: opts.signal });
+}
+
+async function fetchLive(url, { timeout = 15000, init = {}, signal } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(new Error('timeout')), timeout);
   const onAbort = () => ctrl.abort(signal.reason);
@@ -131,7 +143,7 @@ export function mirrorOrder(near) {
 }
 
 async function askMirror(mirror, query, signal, timeout) {
-  const data = await fetchJSON(mirror, {
+  const data = await fetchLive(mirror, {
     timeout,
     signal,
     init: {
@@ -145,6 +157,9 @@ async function askMirror(mirror, query, signal, timeout) {
   return data;
 }
 
+/** The reply to exactly this query kept with a trip, however old, or null. */
+export const savedOverpass = query => savedJSON(cacheKey(query));
+
 const inflight = new Map();
 
 /**
@@ -154,9 +169,17 @@ const inflight = new Map();
  * good answer wins and the other request is cancelled. `onSlow` is called once
  * when the first server is slow, so the page can say it is still working.
  */
-export function overpass(query, { signal, ...opts } = {}) {
+export function overpass(query, opts = {}) {
+  const rec = recorderFor(opts.signal);
+  if (!rec) return askOverpass(query, opts);
+  // Saving a trip: keep the reply with the trip. An update asks the servers again.
+  if (rec.fresh && !rec.asked.has(query)) { rec.asked.add(query); opts = { ...opts, fresh: true }; }
+  return askOverpass(query, opts).then(async data => { await rec.json(cacheKey(query), data); return data; });
+}
+
+function askOverpass(query, { signal, fresh = false, ...opts } = {}) {
   if (signal?.aborted) return Promise.reject(signal.reason);
-  if (cache.has(query)) return Promise.resolve(cache.get(query));
+  if (!fresh && cache.has(query)) return Promise.resolve(cache.get(query));
   // Callers asking the same question at once (an early prefetch, a double click)
   // share one request. It is cancelled only when every caller has given up.
   let job = inflight.get(query);
@@ -165,9 +188,15 @@ export function overpass(query, { signal, ...opts } = {}) {
     job = { ctrl, users: 0, slow: [] };
     job.promise = (async () => {
       try {
-        const stored = await readStored(query);
+        const stored = fresh ? null : await readStored(query) || (await savedJSON(cacheKey(query), { freshOnly: true }));
         if (stored) { cache.set(query, stored); return stored; }
-        return await askServers(query, ctrl, { ...opts, onSlow: () => job.slow.forEach(f => { try { f(); } catch { /* UI only */ } }) });
+        try {
+          return await askServers(query, ctrl, { ...opts, onSlow: () => job.slow.forEach(f => { try { f(); } catch { /* UI only */ } }) });
+        } catch (err) {
+          const old = ctrl.signal.aborted ? null : await savedJSON(cacheKey(query));
+          if (old) return old;
+          throw err;
+        }
       } finally {
         inflight.delete(query);
         ctrl.abort(new Error('done'));
@@ -189,7 +218,7 @@ export function overpass(query, { signal, ...opts } = {}) {
   });
 }
 
-function askServers(query, ctrl, { timeout = 30000, stagger = 7000, near = null, onSlow = null, maxParallel = 2 } = {}) {
+function askServers(query, ctrl, { timeout = 30000, stagger = 7000, near = null, onSlow = null, maxParallel = 2, store = true } = {}) {
   if (ctrl.signal.aborted) return Promise.reject(ctrl.signal.reason);
   const order = mirrorOrder(near);
   const errors = [];
@@ -205,8 +234,7 @@ function askServers(query, ctrl, { timeout = 30000, stagger = 7000, near = null,
         running--;
         if (done) return;
         finish();
-        cache.set(query, data);
-        writeStored(query, data);
+        if (store) { cache.set(query, data); writeStored(query, data); }
         try { localStorage.setItem(MIRROR_KEY, mirror); } catch { /* no storage */ }
         resolve(data);
       }, err => {
@@ -230,6 +258,10 @@ function askServers(query, ctrl, { timeout = 30000, stagger = 7000, near = null,
 
 /** Place search (Photon, a free OSM geocoder that allows browser use). */
 export async function searchPlaces(q, { signal } = {}) {
+  return orSaved(searchPhoton(q, { signal }), async () => { const r = await savedSearch(q); return r.length ? r : null; }, { signal });
+}
+
+async function searchPhoton(q, { signal } = {}) {
   const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=7`;
   const data = await fetchJSON(url, { signal, timeout: 10000 });
   return (data.features || []).map(f => {
@@ -251,7 +283,7 @@ export async function reverseGeocode(p, { signal } = {}) {
     const town = pr.city || pr.town || pr.village || pr.district || pr.county || pr.name;
     return { town, country: pr.country || '', label: [town, pr.country].filter(Boolean).join(', ') };
   } catch {
-    return null;
+    return signal?.aborted ? null : savedPlaceName(p);
   }
 }
 
@@ -270,6 +302,16 @@ export async function elevations(points, { signal } = {}) {
 
 /** Hourly cloud, rain and wind for a date, plus the place's UTC offset. */
 export async function forecast(p, isoDate, { signal } = {}) {
+  return orSaved(liveForecast(p, isoDate, { signal }).then(f => { if (!f) throw new Error('no forecast'); return f; }), () => savedForecast(p), { signal }).catch(() => null);
+}
+
+/** Every hour of the next 16 days, for keeping with a trip. */
+export async function forecastAhead(p, { signal } = {}) {
+  const f = await fetchLive(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat.toFixed(4)}&longitude=${p.lng.toFixed(4)}&timezone=auto&hourly=cloud_cover,precipitation_probability,wind_speed_10m&forecast_days=16`, { signal, timeout: 15000 });
+  return { utc_offset_seconds: f.utc_offset_seconds, timezone: f.timezone, hourly: f.hourly, savedAt: Date.now() };
+}
+
+async function liveForecast(p, isoDate, { signal } = {}) {
   const base = `https://api.open-meteo.com/v1/forecast?latitude=${p.lat.toFixed(4)}&longitude=${p.lng.toFixed(4)}&timezone=auto`;
   try {
     return await fetchJSON(`${base}&hourly=cloud_cover,precipitation_probability,wind_speed_10m&start_date=${isoDate}&end_date=${isoDate}`, { signal, timeout: 10000 });
@@ -293,12 +335,17 @@ const lightCache = new Map();
  * request (times are Unix seconds). Resolves with one forecast per point, or
  * null when there is none for these dates. Kept for 20 minutes.
  */
-export async function lightForecast(points, from, to, { signal } = {}) {
+export function lightForecast(points, from, to, { signal } = {}) {
+  const live = liveLight(points, from, to, { signal });
+  return orSaved(live.then(l => { if (!l) throw new Error('no forecast'); return l; }), () => savedLight(points), { signal }).catch(() => null);
+}
+
+async function liveLight(points, from, to, { signal } = {}) {
   const day = d => d.toISOString().slice(0, 10);
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${points.map(p => p.lat.toFixed(3)).join(',')}&longitude=${points.map(p => p.lng.toFixed(3)).join(',')}`
     + `&hourly=${LIGHT_VARS}&timeformat=unixtime&timezone=GMT&start_date=${day(from)}&end_date=${day(to)}`;
   const hit = lightCache.get(url);
-  if (hit && Date.now() - hit.t < 20 * 60000) return hit.d;
+  if (!recorderFor(signal) && hit && Date.now() - hit.t < 20 * 60000) return hit.d;
   try {
     const data = await fetchJSON(url, { signal, timeout: 12000 });
     const list = Array.isArray(data) ? data : [data];
@@ -338,6 +385,9 @@ export async function wikiSummary(tags, { signal, lang = 'en' } = {}) {
     lang: site,
   };
 }
+
+/** How far around a subject its photos are looked for. */
+export const photoRadius = kind => ['peak', 'castle', 'viewpoint'].includes(kind) ? 500 : 150;
 
 /** Geotagged photos on Wikimedia Commons taken near a point. */
 export async function commonsNearby(p, radius = 250, { signal, limit = 12 } = {}) {
